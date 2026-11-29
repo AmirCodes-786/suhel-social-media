@@ -154,13 +154,20 @@ const AppShell = () => {
 
   return (
     <AppShellContext.Provider value={{ openCreateModal, setHideMobileNav }}>
-      <div className="min-h-screen w-full bg-slate-50 dark:bg-slate-950">
+      <div
+        className={
+          isMessagesRoute
+            ? 'h-[var(--chat-vh,100dvh)] max-h-[var(--chat-vh,100dvh)] w-full bg-slate-50 dark:bg-slate-950 flex flex-col overflow-hidden'
+            : 'min-h-screen w-full bg-slate-50 dark:bg-slate-950'
+        }
+      >
         <Sidebar
           onCreateClick={() => openCreateModal('post')}
           unreadMessagesCount={badges.unreadMessages}
           unreadNotificationsCount={badges.unreadNotifications}
           fixedMobileNav={!isMessagesRoute}
           hideMobileNav={isMessagesRoute && hideMobileNav}
+          mobileNavClassName={isMessagesRoute ? 'order-last' : ''}
         />
 
         <RouteErrorBoundary key={location.pathname}>

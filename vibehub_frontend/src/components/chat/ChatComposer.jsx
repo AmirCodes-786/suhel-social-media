@@ -181,7 +181,7 @@ const ChatComposer = forwardRef(function ChatComposer(
         />
 
         {/* Left Action Buttons: Emojis & Attachment */}
-        <div className="flex items-center gap-0.5 sm:gap-1 text-slate-400 dark:text-slate-400 pb-0.5">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 text-slate-400 dark:text-slate-400 pb-0.5">
           <button
             type="button"
             onClick={() => setShowEmojiPicker((prev) => !prev)}
@@ -208,7 +208,7 @@ const ChatComposer = forwardRef(function ChatComposer(
           value={inputText}
           onChange={handleTextareaChange}
           onKeyDown={handleKeyDown}
-          className="flex-1 bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-2xl py-2 px-3.5 sm:px-4 text-[16px] md:text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-300 dark:focus:border-slate-700 transition-all resize-none max-h-32 no-scrollbar leading-relaxed"
+          className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-2xl py-2 px-3.5 sm:px-4 text-[16px] md:text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-300 dark:focus:border-slate-700 transition-all resize-none max-h-32 no-scrollbar leading-relaxed"
           style={{ minHeight: '40px' }}
         />
 

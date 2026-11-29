@@ -41,7 +41,7 @@ const Messages = () => {
   const accountSessionRef = useRef({ userId: currentUserId, generation: 0 })
 
   // Viewport tracking hook for mobile chrome and virtual keyboard
-  const { viewportHeight, isKeyboardOpen } = useChatViewport()
+  const { isKeyboardOpen } = useChatViewport()
 
   const [activeConversation, setActiveConversation] = useState(null)
   const [viewerMedia, setViewerMedia] = useState(null)
@@ -450,12 +450,7 @@ const Messages = () => {
       initial={{ opacity: 0, x: 20 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
-      className="messages-page-shell w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-outfit flex flex-col overflow-hidden relative select-none"
-      style={{
-        height: `${viewportHeight}px`,
-        maxHeight: `${viewportHeight}px`,
-        minHeight: 0
-      }}
+      className="messages-page-shell flex-1 min-h-0 w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-outfit flex flex-col overflow-hidden relative select-none"
     >
       {/* Top Application Header: visible on desktop, and on mobile only when browsing conversation list */}
       <header className={`shrink-0 h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 flex items-center justify-between px-4 sm:px-6 z-30 transition-colors md:pl-70 ${activeConversation ? 'hidden md:flex' : 'flex'}`}>
@@ -628,16 +623,16 @@ const Messages = () => {
           {activeConversation ? (
             <>
               {/* Chat Partner Header */}
-              <div className="shrink-0 h-16 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between px-4 sm:px-6 z-10 transition-colors">
-                <div className="flex items-center gap-3">
+              <div className="shrink-0 h-16 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 px-3 sm:px-6 z-10 transition-colors">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <button 
                     onClick={() => setActiveConversation(null)}
-                    className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 mr-0.5 cursor-pointer transition-colors"
+                    className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer transition-colors"
                     title="Back to conversations"
                   >
                     <ArrowLeft className="h-5 w-5" />
                   </button>
-                  <div className="relative">
+                  <div className="relative shrink-0">
                     <img
                       src={activePartner?.profile?.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
                       alt={activePartner?.username || 'Partner'}
@@ -645,8 +640,8 @@ const Messages = () => {
                     />
                     <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-slate-900"></span>
                   </div>
-                  <div className="flex flex-col text-left">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-snug">
+                  <div className="flex flex-col text-left min-w-0">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-snug truncate">
                       {activePartner?.username}
                     </span>
                     <span className="text-[9px] text-slate-400 dark:text-slate-400 font-light flex items-center gap-1">
@@ -658,7 +653,7 @@ const Messages = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 sm:gap-3 text-slate-400 dark:text-slate-400">
+                <div className="flex items-center gap-1 sm:gap-3 shrink-0 text-slate-400 dark:text-slate-400">
                   <button className="p-2 rounded-lg hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
                     <Phone className="h-4.5 w-4.5" />
                   </button>
