@@ -6,6 +6,7 @@ import api, {
   isTransientError,
   invalidateTokenCache,
   onAuthInvalidated,
+  onAuthRecovered,
 } from '../api'
 import { cacheHelpers } from './QueryProvider'
 
@@ -98,6 +99,7 @@ const buildSupabaseUser = (supabaseUser) => {
       profile_picture: meta.avatar_url || meta.picture || null,
     },
     profile_picture: meta.avatar_url || meta.picture || null,
+    _isSupabaseFallback: true,
   }
 }
 
@@ -187,6 +189,14 @@ const buildSupabaseUser = (supabaseUser) => {
       console.warn('[AUTH] Could not reconcile the cached Supabase account:', error?.message)
     }
   }, [])
+
+  // If user is a Supabase fallback (e.g. backend was waking up), sync real MongoDB user once auth recovers
+  useEffect(() => {
+    if (!user?._isSupabaseFallback) return
+    return onAuthRecovered(() => {
+      refreshUser()
+    })
+  }, [user?._isSupabaseFallback])
 
   // ─── Deterministic Auth Initialization (StrictMode-safe) ──────────
   useEffect(() => {

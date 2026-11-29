@@ -199,7 +199,7 @@ const refreshSupabaseToken = (sourceToken, sourceRevision) => {
 // ─── Axios Instance ─────────────────────────────────────────────────
 const api = axios.create({
   baseURL: normalizedBaseUrl || 'http://localhost:5000',
-  timeout: 20000,
+  timeout: 45000,
 })
 
 // ─── Request Interceptor ────────────────────────────────────────────

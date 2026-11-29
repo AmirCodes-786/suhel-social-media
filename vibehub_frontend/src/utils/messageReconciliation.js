@@ -17,17 +17,22 @@ const matchesMessage = (left, right) => {
 
   const leftClientId = getClientMessageId(left)
   const rightClientId = getClientMessageId(right)
-  if (
-    leftClientId &&
-    rightClientId &&
-    leftClientId === rightClientId &&
-    left?.sender != null &&
-    right?.sender != null &&
-    String(left.sender) !== String(right.sender)
-  ) {
-    return false
+  if (leftClientId && rightClientId && leftClientId === rightClientId) {
+    // If either message is still optimistic, client_message_id is authoritative
+    // (handles cases where fallback Supabase UID differs from resolved MongoDB UID)
+    if (!leftServerId || !rightServerId) {
+      return true
+    }
+    if (
+      left?.sender != null &&
+      right?.sender != null &&
+      String(left.sender) !== String(right.sender)
+    ) {
+      return false
+    }
+    return true
   }
-  return Boolean(leftClientId && rightClientId && leftClientId === rightClientId)
+  return false
 }
 
 const isDeleted = (message, deletedIds) => {
