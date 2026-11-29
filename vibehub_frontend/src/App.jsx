@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react'
+import React, { Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
@@ -6,51 +6,21 @@ import { QueryProvider } from './context/QueryProvider'
 import ProtectedRoute from './components/ProtectedRoute'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
 import AppShell from './components/AppShell'
+import { lazyRoute, prefetchRoute } from './utils/routeLoader'
 import { Activity } from 'lucide-react'
 
-// Code-split pages on demand with retry logic for chunk failures
-const lazyWithRetry = (importFn) =>
-  lazy(() =>
-    importFn().catch(() => {
-      // If a chunk fails to load (e.g. after a deploy), retry once
-      return new Promise((resolve) => {
-        setTimeout(() => resolve(importFn()), 1500)
-      })
-    })
-  )
+export { prefetchRoute }
 
-const routeImporters = {
-  '/': () => import('./pages/Feed'),
-  '/explore': () => import('./pages/Explore'),
-  '/messages': () => import('./pages/Messages'),
-  '/notifications': () => import('./pages/Notifications'),
-  '/profile': () => import('./pages/Profile'),
-  '/settings': () => import('./pages/Settings'),
-  '/post': () => import('./pages/PostDetail'),
-}
-
-const prefetchedPaths = new Set()
-export const prefetchRoute = (path) => {
-  if (!path) return
-  const base = path.startsWith('/profile/') ? '/profile' : path.startsWith('/post/') ? '/post' : path
-  if (prefetchedPaths.has(base)) return
-  const importer = routeImporters[base]
-  if (importer) {
-    prefetchedPaths.add(base)
-    importer().catch(() => prefetchedPaths.delete(base))
-  }
-}
-
-const Login = lazyWithRetry(() => import('./pages/Login'))
-const Signup = lazyWithRetry(() => import('./pages/Signup'))
-const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'))
-const Feed = lazyWithRetry(routeImporters['/'])
-const Explore = lazyWithRetry(routeImporters['/explore'])
-const Messages = lazyWithRetry(routeImporters['/messages'])
-const Notifications = lazyWithRetry(routeImporters['/notifications'])
-const Profile = lazyWithRetry(routeImporters['/profile'])
-const PostDetail = lazyWithRetry(routeImporters['/post'])
-const Settings = lazyWithRetry(routeImporters['/settings'])
+const Login = lazyRoute('/login')
+const Signup = lazyRoute('/signup')
+const ForgotPassword = lazyRoute('/forgot-password')
+const Feed = lazyRoute('/')
+const Explore = lazyRoute('/explore')
+const Messages = lazyRoute('/messages')
+const Notifications = lazyRoute('/notifications')
+const Profile = lazyRoute('/profile')
+const PostDetail = lazyRoute('/post')
+const Settings = lazyRoute('/settings')
 
 const RouteFallback = () => (
   <div className="min-h-screen w-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center font-outfit">

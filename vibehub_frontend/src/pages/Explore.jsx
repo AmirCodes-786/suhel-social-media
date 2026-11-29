@@ -2,46 +2,47 @@ import React, { useState, useEffect } from 'react'
 import PostCard from '../components/PostCard'
 import CreatePostModal from '../components/CreatePostModal'
 import PageTransition from '../components/PageTransition'
+import { PostCardSkeleton } from '../components/FeedSkeleton'
 import { Search, Compass, Users, Loader2, ArrowRight, Activity, Plus } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { profilesService, postsService } from '../supabaseService'
 
 const Explore = () => {
   const { user } = useAuth()
+  const userId = user?.id || user?._id
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const queryParam = searchParams.get('q') || ''
 
   const [searchQuery, setSearchQuery] = useState(queryParam)
   const [headerSearchQuery, setHeaderSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
-  const [trendingPosts, setTrendingPosts] = useState([])
   const [searching, setSearching] = useState(false)
-  const [loadingTrending, setLoadingTrending] = useState(true)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
 
   useEffect(() => {
     setSearchQuery(queryParam)
   }, [queryParam])
 
-  // Fetch trending posts directly from optimized server endpoint
-  const fetchTrendingPosts = async () => {
-    if (!user) return
-    setLoadingTrending(true)
-    try {
-      const data = await postsService.getTrending(user.id)
-      setTrendingPosts(data || [])
-    } catch (error) {
-      console.error('Error fetching trending posts:', error)
-    } finally {
-      setLoadingTrending(false)
-    }
-  }
+  // Cached trending posts via TanStack Query (instant render on revisit + background revalidation)
+  const {
+    data: trendingPosts = [],
+    isPending,
+  } = useQuery({
+    queryKey: ['trending', userId],
+    queryFn: () => postsService.getTrending(userId),
+    enabled: Boolean(userId),
+    staleTime: 60 * 1000,
+  })
+
+  const loadingTrending = isPending && trendingPosts.length === 0
 
   // Handle live search
   useEffect(() => {
-    if (!searchQuery.trim() || !user) {
+    if (!searchQuery.trim() || !userId) {
       setSearchResults([])
       return
     }
@@ -50,42 +51,44 @@ const Explore = () => {
       setSearching(true)
       try {
         const data = await profilesService.searchUsers(searchQuery)
-        setSearchResults(data.filter(u => u.id !== user.id))
+        setSearchResults(data.filter((u) => u.id !== userId))
       } catch (error) {
         console.error('Error searching users:', error)
       } finally {
         setSearching(false)
       }
-    }, 400) // 400ms debounce
+    }, 350)
 
     return () => clearTimeout(delayDebounce)
-  }, [searchQuery, user])
-
-  useEffect(() => {
-    if (user) {
-      fetchTrendingPosts()
-    }
-  }, [user])
+  }, [searchQuery, userId])
 
   const handleLikeUpdate = (postId, isLiked, likesCount) => {
-    setTrendingPosts((prev) =>
-      prev.map((p) => (p.id === postId ? { ...p, is_liked: isLiked, likes_count: likesCount } : p))
+    queryClient.setQueryData(['trending', userId], (prev) =>
+      Array.isArray(prev)
+        ? prev.map((p) => (p.id === postId ? { ...p, is_liked: isLiked, likes_count: likesCount } : p))
+        : prev
     )
   }
 
   const handleSaveUpdate = (postId, isSaved) => {
-    setTrendingPosts((prev) =>
-      prev.map((p) => (p.id === postId ? { ...p, is_saved: isSaved } : p))
+    queryClient.setQueryData(['trending', userId], (prev) =>
+      Array.isArray(prev)
+        ? prev.map((p) => (p.id === postId ? { ...p, is_saved: isSaved } : p))
+        : prev
     )
   }
 
   const handleDeletePost = (postId) => {
-    setTrendingPosts((prev) => prev.filter((p) => p.id !== postId))
+    queryClient.setQueryData(['trending', userId], (prev) =>
+      Array.isArray(prev) ? prev.filter((p) => p.id !== postId) : prev
+    )
   }
 
   const handlePostCreated = (newPost, type) => {
-    if (type === 'post') {
-      setTrendingPosts((prev) => [newPost, ...prev])
+    if (type === 'post' && newPost) {
+      queryClient.setQueryData(['trending', userId], (prev) =>
+        Array.isArray(prev) ? [newPost, ...prev] : [newPost]
+      )
     }
   }
 
@@ -217,9 +220,9 @@ const Explore = () => {
             </h4>
 
             {loadingTrending ? (
-              <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-                <Loader2 className="h-8 w-8 animate-spin text-indigo-600 mb-2" />
-                <span className="text-xs">Loading trends...</span>
+              <div className="space-y-6">
+                <PostCardSkeleton />
+                <PostCardSkeleton />
               </div>
             ) : trendingPosts.length === 0 ? (
               <div className="text-center py-20 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">

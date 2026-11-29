@@ -1,52 +1,59 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import PostCard from '../components/PostCard'
 import CreatePostModal from '../components/CreatePostModal'
-import { ArrowLeft, Loader2, Activity, Plus, AlertCircle } from 'lucide-react'
+import { PostCardSkeleton } from '../components/FeedSkeleton'
+import { ArrowLeft, Activity, Plus, AlertCircle } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { postsService } from '../supabaseService'
 
 const PostDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuth()
-  const [post, setPost] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const userId = user?.id || user?._id
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [headerSearchQuery, setHeaderSearchQuery] = useState('')
 
-  const fetchPost = async () => {
-    if (!user || !id) return
-    setLoading(true)
-    try {
-      const data = await postsService.getPost(id, user.id)
-      setPost(data)
-    } catch (error) {
-      console.error('Error fetching post:', error)
-    } finally {
-      setLoading(false)
+  // Seed initial post from feed or trending cache for 0ms instant display when navigating from a feed card
+  const findCachedPost = () => {
+    if (!userId || !id) return undefined
+    const feedData = queryClient.getQueryData(['feed', userId])
+    if (feedData?.pages) {
+      for (const page of feedData.pages) {
+        const match = Array.isArray(page) ? page.find((p) => p.id === id) : null
+        if (match) return match
+      }
     }
+    const trendingData = queryClient.getQueryData(['trending', userId])
+    if (Array.isArray(trendingData)) {
+      const match = trendingData.find((p) => p.id === id)
+      if (match) return match
+    }
+    return undefined
   }
 
-  useEffect(() => {
-    if (user && id) {
-      fetchPost()
-    }
-  }, [user, id])
+  const { data: post = null, isPending } = useQuery({
+    queryKey: ['post', id, userId],
+    queryFn: () => postsService.getPost(id, userId),
+    enabled: Boolean(userId && id),
+    initialData: findCachedPost,
+    staleTime: 60 * 1000,
+  })
+
+  const loading = isPending && !post
 
   const handleLikeUpdate = (postId, isLiked, likesCount) => {
-    setPost((prev) => 
-      prev && prev.id === postId 
-        ? { ...prev, is_liked: isLiked, likes_count: likesCount } 
-        : prev
+    queryClient.setQueryData(['post', id, userId], (prev) =>
+      prev && prev.id === postId ? { ...prev, is_liked: isLiked, likes_count: likesCount } : prev
     )
   }
 
   const handleSaveUpdate = (postId, isSaved) => {
-    setPost((prev) => 
-      prev && prev.id === postId 
-        ? { ...prev, is_saved: isSaved } 
-        : prev
+    queryClient.setQueryData(['post', id, userId], (prev) =>
+      prev && prev.id === postId ? { ...prev, is_saved: isSaved } : prev
     )
   }
 
@@ -133,10 +140,7 @@ const PostDetail = () => {
 
           {/* Post Content Display */}
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-              <Loader2 className="h-8 w-8 animate-spin text-indigo-600 mb-2" />
-              <span className="text-xs">Fetching vibe details...</span>
-            </div>
+            <PostCardSkeleton />
           ) : !post ? (
             <div className="text-center py-20 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
               <AlertCircle className="h-10 w-10 text-rose-500 mx-auto mb-3" />

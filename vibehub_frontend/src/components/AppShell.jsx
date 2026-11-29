@@ -1,14 +1,16 @@
-import React, { Suspense, useEffect, useState, useCallback, createContext, useContext } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import React, { Suspense, useEffect, useState, useCallback, createContext, useContext, useRef } from 'react'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity } from 'lucide-react'
 import Sidebar from './Sidebar'
 import CreatePostModal from './CreatePostModal'
 import RouteErrorBoundary from './RouteErrorBoundary'
+import FeedSkeleton from './FeedSkeleton'
 import { useAuth } from '../context/AuthContext'
 import { cacheHelpers } from '../context/QueryProvider'
 import { notificationsService, chatService } from '../supabaseService'
 import { realtimeClient } from '../utils/realtimeClient'
+import { scheduleIdleRoutePreload } from '../utils/routeLoader'
+import { perfMonitor } from '../utils/perfMonitor'
 
 const AppShellContext = createContext({
   openCreateModal: () => {},
@@ -18,28 +20,26 @@ const AppShellContext = createContext({
 export const useAppShell = () => useContext(AppShellContext)
 
 const ContentFallback = () => (
-  <div className="flex-1 flex items-center justify-center min-h-[60vh] md:pl-64 font-outfit">
-    <div className="flex flex-col items-center gap-3">
-      <div className="h-9 w-9 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-600/20 animate-pulse">
-        <Activity className="h-4.5 w-4.5 text-white" />
-      </div>
-      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tracking-wide">
-        Loading view...
-      </span>
+  <div className="min-h-screen w-full bg-slate-50 dark:bg-slate-950 pt-16 md:pl-64 font-outfit">
+    <div className="max-w-xl mx-auto px-4 py-6 md:py-8">
+      <FeedSkeleton />
     </div>
   </div>
 )
+
+const scrollPositions = new Map()
 
 const AppShell = () => {
   const { user } = useAuth()
   const userId = user?.id || user?._id
   const location = useLocation()
-  const navigate = useNavigate()
+  const navigationType = useNavigationType()
   const queryClient = useQueryClient()
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createDefaultType, setCreateDefaultType] = useState('post')
   const [hideMobileNav, setHideMobileNav] = useState(false)
+  const prevPathRef = useRef(location.pathname)
 
   const isMessagesRoute = location.pathname === '/messages'
 
@@ -50,12 +50,36 @@ const AppShell = () => {
     }
   }, [isMessagesRoute])
 
-  // Scroll restoration on route change (skip /messages which manages its own scroll container)
+  // Back/forward scroll restoration & navigation latency instrumentation
   useEffect(() => {
-    if (!isMessagesRoute) {
-      window.scrollTo(0, 0)
+    const prevPath = prevPathRef.current
+    if (prevPath !== location.pathname && prevPath !== '/messages') {
+      scrollPositions.set(prevPath, window.scrollY)
     }
-  }, [location.pathname, isMessagesRoute])
+    prevPathRef.current = location.pathname
+
+    if (!isMessagesRoute) {
+      if (navigationType === 'POP' && scrollPositions.has(location.pathname)) {
+        const savedY = scrollPositions.get(location.pathname)
+        requestAnimationFrame(() => window.scrollTo(0, savedY))
+      } else if (navigationType !== 'POP') {
+        window.scrollTo(0, 0)
+      }
+    }
+
+    const renderStart = performance.now()
+    requestAnimationFrame(() => {
+      perfMonitor.endNavigation(location.pathname)
+      perfMonitor.recordRender(location.pathname, performance.now() - renderStart)
+    })
+  }, [location.pathname, navigationType, isMessagesRoute])
+
+  // Adaptive background route preloading during idle time after shell mounts
+  useEffect(() => {
+    if (userId) {
+      scheduleIdleRoutePreload(location.pathname)
+    }
+  }, [userId, location.pathname])
 
   // Connect to authenticated SSE realtime stream and sync TanStack caches
   useEffect(() => {

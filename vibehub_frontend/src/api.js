@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { supabase } from './supabaseClient'
+import { perfMonitor } from './utils/perfMonitor'
 
 // ─── Base URL Normalization ──────────────────────────────────────────
 const rawBaseUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
@@ -164,8 +165,10 @@ api.interceptors.response.use(
       localStorage.setItem('vibehub_token', nativeToken)
     }
 
+    const duration = Date.now() - (response.config?._startTime || Date.now())
+    perfMonitor.recordApi(response.config?.method, response.config?.url, response.status, duration)
+
     if (import.meta.env.DEV) {
-      const duration = Date.now() - (response.config?._startTime || Date.now())
       console.debug(`[API] ${response.config?.method?.toUpperCase()} ${response.config?.url} | ${response.status} | ${duration}ms | ${response.config?._authType}`)
     }
     return response

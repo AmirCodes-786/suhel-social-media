@@ -8,6 +8,7 @@ import VibeVideoPlayer from './VibeVideoPlayer'
 import MediaViewerModal from './MediaViewerModal'
 import { cacheHelpers } from '../context/QueryProvider'
 import { getOptimizedProfilePic, getOptimizedFeedImage, getOptimizedLightboxImage, getOptimizedFeedVideo } from '../utils/cloudinary'
+import { prefetchRoute } from '../utils/routeLoader'
 
 const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
   const { user } = useAuth()
@@ -215,7 +216,12 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
     >
       {/* Header (User profile row) */}
       <div className="flex items-center justify-between pb-3.5">
-        <Link to={`/profile/${post.author_detail?.username}`} className="flex items-center gap-3 group">
+        <Link
+          to={`/profile/${post.author_detail?.username}`}
+          onMouseEnter={() => prefetchRoute(`/profile/${post.author_detail?.username}`, currentUserId, post.author_detail?.username)}
+          onTouchStart={() => prefetchRoute(`/profile/${post.author_detail?.username}`, currentUserId, post.author_detail?.username)}
+          className="flex items-center gap-3 group"
+        >
           <img
             src={getOptimizedProfilePic(post.author_detail?.profile?.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80')}
             alt={post.author_detail?.username}

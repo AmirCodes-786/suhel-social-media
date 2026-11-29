@@ -38,15 +38,17 @@ class RouteErrorBoundary extends React.Component {
 
   componentDidCatch(error) {
     if (isChunkLoadError(error)) {
-      const alreadyReloaded = sessionStorage.getItem(CHUNK_RELOAD_KEY)
+      const lastReloadRaw = sessionStorage.getItem(CHUNK_RELOAD_KEY)
+      const lastReloadTs = lastReloadRaw ? parseInt(lastReloadRaw, 10) : 0
+      const recentlyReloaded = Number.isFinite(lastReloadTs) && (Date.now() - lastReloadTs) < 60000
 
-      if (!alreadyReloaded) {
-        // Persist the flag BEFORE reloading so it survives the navigation
+      if (!recentlyReloaded) {
+        // Persist the timestamp BEFORE reloading so it prevents reload loops
         sessionStorage.setItem(CHUNK_RELOAD_KEY, Date.now().toString())
         window.location.reload()
         return
       }
-      // If we already reloaded and it still failed, fall through to error UI
+      // If we already reloaded within the last 60s and it still failed, show error UI
     }
   }
 

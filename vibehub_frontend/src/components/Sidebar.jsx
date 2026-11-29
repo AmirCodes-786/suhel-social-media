@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { prefetchRoute } from '../App'
+import { prefetchRoute } from '../utils/routeLoader'
+import { perfMonitor } from '../utils/perfMonitor'
 import { 
   Home, 
   Search, 
@@ -26,6 +27,7 @@ const Sidebar = ({
   mobileNavClassName = ''
 }) => {
   const { user, logout } = useAuth()
+  const userId = user?.id || user?._id
   const navigate = useNavigate()
   const location = useLocation()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
@@ -75,8 +77,10 @@ const Sidebar = ({
               <NavLink
                 key={item.name}
                 to={item.path}
-                onMouseEnter={() => prefetchRoute(item.path)}
-                onFocus={() => prefetchRoute(item.path)}
+                onMouseEnter={() => prefetchRoute(item.path, userId, user?.username)}
+                onFocus={() => prefetchRoute(item.path, userId, user?.username)}
+                onTouchStart={() => prefetchRoute(item.path, userId, user?.username)}
+                onClick={() => perfMonitor.startNavigation(item.path)}
                 className={`
                   relative flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group
                   ${isActive ? 'text-indigo-600 dark:text-indigo-400 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'}
@@ -120,8 +124,10 @@ const Sidebar = ({
         <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-1.5">
           <NavLink
             to="/settings"
-            onMouseEnter={() => prefetchRoute('/settings')}
-            onFocus={() => prefetchRoute('/settings')}
+            onMouseEnter={() => prefetchRoute('/settings', userId, user?.username)}
+            onFocus={() => prefetchRoute('/settings', userId, user?.username)}
+            onTouchStart={() => prefetchRoute('/settings', userId, user?.username)}
+            onClick={() => perfMonitor.startNavigation('/settings')}
             className={({ isActive }) => `
               flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group
               ${isActive 
@@ -164,6 +170,8 @@ const Sidebar = ({
             <NavLink
               key={item.name}
               to={item.path}
+              onTouchStart={() => prefetchRoute(item.path, userId, user?.username)}
+              onClick={() => perfMonitor.startNavigation(item.path)}
               className="relative flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 transition-colors focus:outline-none"
             >
               <motion.div
