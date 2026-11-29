@@ -359,7 +359,8 @@ export const VibeVideoPlayer = ({
           if (onClick) onClick(e)
           togglePlay()
         }}
-        className="w-full h-full object-contain cursor-pointer max-h-inherit"
+        className="block w-full h-auto object-contain cursor-pointer"
+        style={{ maxHeight }}
       />
 
       {/* Loading Spinner */}
