@@ -117,7 +117,9 @@ const buildSupabaseUser = (supabaseUser) => {
       }
 
       try {
-        setBackendStatus('connecting')
+        if (!userRef.current || userRef.current._isSupabaseFallback) {
+          setBackendStatus('connecting')
+        }
         const { data } = await api.get('/api/users/me/')
         const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
         if (activeId !== requestKey) return null
@@ -328,7 +330,25 @@ const buildSupabaseUser = (supabaseUser) => {
           return
         }
         const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
-        if (activeId && activeId !== String(sbUser.id)) {
+        const activeEmail = userRef.current?.email?.toLowerCase()
+        const sbEmail = sbUser.email?.toLowerCase()
+        const isSameUser = Boolean(
+          (activeId && activeId === String(sbUser.id)) ||
+          (userRef.current?.supabase_id && String(userRef.current.supabase_id) === String(sbUser.id)) ||
+          (activeEmail && sbEmail && activeEmail === sbEmail)
+        )
+
+        if (isSameUser) {
+          setLoading(false)
+          if (event === 'USER_UPDATED' || userRef.current?._isSupabaseFallback) {
+            setTimeout(async () => {
+              if (!cancelled) await fetchProfile(sbUser.id, sbUser)
+            }, 0)
+          }
+          return
+        }
+
+        if (activeId) {
           localStorage.removeItem('vibehub_token')
           cacheHelpers.clearUserCache()
         }
@@ -594,7 +614,9 @@ const buildSupabaseUser = (supabaseUser) => {
 
   // ─── Refresh user data ────────────────────────────────────────────
   const refreshUser = async () => {
-    setBackendStatus('connecting')
+    if (!userRef.current || userRef.current._isSupabaseFallback) {
+      setBackendStatus('connecting')
+    }
     try {
       const { data } = await api.get('/api/users/me/')
       if (data) {
