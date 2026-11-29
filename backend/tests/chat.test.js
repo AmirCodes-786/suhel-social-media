@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import app from '../src/app.js';
+import Message from '../src/models/Message.js';
 import { setupTestDB } from './setup.js';
 
 setupTestDB();
@@ -69,5 +71,36 @@ describe('Chat Endpoints', () => {
       .get('/api/chat/conversations/')
       .set('Authorization', `Bearer ${tokenBob}`);
     expect(bobConvsAfter.body[0].unread_count).toBe(0);
+  });
+
+  it('creates one message for concurrent retries with the same client message ID', async () => {
+    const convRes = await request(app)
+      .post('/api/chat/conversations/')
+      .set('Authorization', `Bearer ${tokenAlice}`)
+      .send({ participants: [userBob.id] });
+    const convId = convRes.body.id;
+    const clientMessageId = randomUUID();
+    await Message.init();
+
+    const send = () => request(app)
+      .post(`/api/chat/conversations/${convId}/messages/`)
+      .set('Authorization', `Bearer ${tokenAlice}`)
+      .send({ content: 'same content', client_message_id: clientMessageId });
+
+    const [first, retry] = await Promise.all([send(), send()]);
+
+    expect([first.status, retry.status].sort()).toEqual([200, 201]);
+    expect(first.body.id).toBe(retry.body.id);
+    expect(first.body.client_message_id).toBe(clientMessageId);
+    expect(retry.body.client_message_id).toBe(clientMessageId);
+    await expect(Message.countDocuments({ conversation: convId })).resolves.toBe(1);
+
+    const intentionalDuplicate = await request(app)
+      .post(`/api/chat/conversations/${convId}/messages/`)
+      .set('Authorization', `Bearer ${tokenAlice}`)
+      .send({ content: 'same content', client_message_id: randomUUID() });
+
+    expect(intentionalDuplicate.status).toBe(201);
+    await expect(Message.countDocuments({ conversation: convId })).resolves.toBe(2);
   });
 });

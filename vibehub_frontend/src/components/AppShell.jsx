@@ -94,7 +94,6 @@ const AppShell = () => {
       if (payload?.conversationId && payload?.message) {
         cacheHelpers.appendMessage(userId, payload.conversationId, payload.message)
       }
-      cacheHelpers.invalidateConversations(userId)
     })
 
     const unsubDel = realtimeClient.on('message:deleted', (payload) => {

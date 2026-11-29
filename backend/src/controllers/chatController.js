@@ -288,6 +288,30 @@ export const sendMessage = async (req, res, next) => {
       return res.status(404).json({ detail: 'Conversation not found.' });
     }
 
+    const rawClientMessageId = req.body.client_message_id;
+    const clientMessageId = typeof rawClientMessageId === 'string'
+      ? rawClientMessageId.trim()
+      : undefined;
+    if (
+      rawClientMessageId !== undefined &&
+      (!clientMessageId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId))
+    ) {
+      return res.status(400).json({ detail: 'client_message_id must be a UUID.' });
+    }
+
+    const findIdempotentMessage = () => Message.findOne({
+      conversation: conversation._id,
+      sender: currentUserId,
+      client_message_id: clientMessageId,
+    }).populate({ path: 'sender', populate: { path: 'profile' } });
+
+    if (clientMessageId) {
+      const existingMessage = await findIdempotentMessage();
+      if (existingMessage) {
+        return res.status(200).json(formatMessage(existingMessage, currentUserId));
+      }
+    }
+
     let uploadedUrl = null;
     let uploadedMeta = null;
     let { content, media_type, media } = req.body;
@@ -314,8 +338,23 @@ export const sendMessage = async (req, res, next) => {
         media: media || null,
         media_meta: uploadedMeta || undefined,
         media_type,
+        ...(clientMessageId ? { client_message_id: clientMessageId } : {}),
       });
     } catch (msgErr) {
+      if (clientMessageId && msgErr?.code === 11000) {
+        const existingMessage = await findIdempotentMessage();
+        if (existingMessage) {
+          if (uploadedUrl) {
+            void enqueueMediaCleanup({
+              mediaUrl: uploadedUrl,
+              meta: uploadedMeta,
+              sourceType: 'orphan',
+              ownerId: currentUserId,
+            }).catch(() => {});
+          }
+          return res.status(200).json(formatMessage(existingMessage, currentUserId));
+        }
+      }
       if (uploadedUrl) {
         void enqueueMediaCleanup({
           mediaUrl: uploadedUrl,

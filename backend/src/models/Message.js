@@ -14,6 +14,11 @@ const messageSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    client_message_id: {
+      type: String,
+      default: undefined,
+      trim: true,
+    },
     content: {
       type: String,
       default: '',
@@ -48,6 +53,13 @@ const messageSchema = new mongoose.Schema(
 
 messageSchema.index({ conversation: 1, createdAt: 1 });
 messageSchema.index({ conversation: 1, is_read: 1, sender: 1 });
+messageSchema.index(
+  { conversation: 1, sender: 1, client_message_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { client_message_id: { $type: 'string' } },
+  }
+);
 
 messageSchema.virtual('id').get(function () {
   return this._id.toString();

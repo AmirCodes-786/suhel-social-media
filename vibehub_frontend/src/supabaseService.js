@@ -410,7 +410,14 @@ export const chatService = {
   },
 
   // Send message
-  sendMessage: async (conversationId, senderId, content, mediaFile = null, mediaType = 'text') => {
+  sendMessage: async (
+    conversationId,
+    senderId,
+    content,
+    mediaFile = null,
+    mediaType = 'text',
+    clientMessageId = null
+  ) => {
     try {
       let payload;
       let headers = {};
@@ -419,10 +426,15 @@ export const chatService = {
         payload = new FormData();
         if (content) payload.append('content', content);
         payload.append('media_type', mediaType);
+        if (clientMessageId) payload.append('client_message_id', clientMessageId);
         payload.append('media', mediaFile);
         headers['Content-Type'] = 'multipart/form-data';
       } else {
-        payload = { content, media_type: mediaType };
+        payload = {
+          content,
+          media_type: mediaType,
+          ...(clientMessageId ? { client_message_id: clientMessageId } : {}),
+        };
       }
 
       const { data } = await api.post(

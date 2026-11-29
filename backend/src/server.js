@@ -1,11 +1,16 @@
+import mongoose from 'mongoose';
 import app from './app.js';
 import config from './config/index.js';
 import { connectDB, disconnectDB } from './config/db.js';
+import Message from './models/Message.js';
 import { startMediaCleanupWorker, stopMediaCleanupWorker } from './services/mediaCleanupService.js';
 
 const startServer = async () => {
   try {
     await connectDB();
+    if (mongoose.connection.readyState === 1) {
+      await Message.init();
+    }
     startMediaCleanupWorker();
 
     const server = app.listen(config.port, () => {

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { getMessageIdentity, reconcileMessages } from '../utils/messageReconciliation'
 
 // ─── QueryClient Configuration ─────────────────────────────────────
 export const queryClient = new QueryClient({
@@ -17,6 +18,28 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+const deletedMessageIdsByConversation = new Map()
+const messageQueryKey = (userId, conversationId) => ['messages', userId, conversationId]
+const messageTombstoneKey = (userId, conversationId) => JSON.stringify([userId, conversationId])
+
+const getDeletedMessageIds = (userId, conversationId) => (
+  deletedMessageIdsByConversation.get(messageTombstoneKey(userId, conversationId)) || new Set()
+)
+
+const rememberDeletedMessage = (userId, conversationId, message) => {
+  const key = messageTombstoneKey(userId, conversationId)
+  let deletedIds = deletedMessageIdsByConversation.get(key)
+  if (!deletedIds) {
+    deletedIds = new Set()
+    deletedMessageIdsByConversation.set(key, deletedIds)
+  }
+
+  const { serverId, clientMessageId } = getMessageIdentity(message)
+  if (serverId) deletedIds.add(serverId)
+  if (clientMessageId) deletedIds.add(clientMessageId)
+  while (deletedIds.size > 500) deletedIds.delete(deletedIds.values().next().value)
+}
 
 // ─── Targeted Cache Invalidation and Optimistic Update Helpers ──────
 export const cacheHelpers = {
@@ -221,39 +244,115 @@ export const cacheHelpers = {
 
   invalidateMessages: (userId, conversationId) => {
     if (userId && conversationId) {
-      queryClient.invalidateQueries({ queryKey: ['messages', userId, conversationId] })
+      queryClient.invalidateQueries({ queryKey: messageQueryKey(userId, conversationId) })
     }
+  },
+
+  reconcileMessageSnapshot: (userId, conversationId, currentData, serverMessages) => {
+    if (!userId || !conversationId) return serverMessages || []
+    return reconcileMessages(currentData, serverMessages, {
+      deletedIds: getDeletedMessageIds(userId, conversationId),
+    })
   },
 
   appendMessage: (userId, conversationId, newMessage) => {
     if (!userId || !conversationId || !newMessage) return
-    queryClient.setQueryData(['messages', userId, conversationId], (oldData) => {
-      if (!Array.isArray(oldData)) return [newMessage]
-      if (oldData.some((m) => m.id === newMessage.id || (m._optimisticId && m._optimisticId === newMessage._optimisticId))) {
-        return oldData.map((m) => (m._optimisticId === newMessage._optimisticId || m.id === newMessage.id ? newMessage : m))
-      }
-      return [...oldData, newMessage]
+    const key = messageQueryKey(userId, conversationId)
+    void queryClient.cancelQueries({ queryKey: key, exact: true })
+    const reconciled = reconcileMessages(queryClient.getQueryData(key), [newMessage], {
+      deletedIds: getDeletedMessageIds(userId, conversationId),
+    })
+    queryClient.setQueryData(key, reconciled)
+    const identity = getMessageIdentity(newMessage)
+    const reconciledMessage = reconciled.find((message) => (
+      (identity.serverId && String(message.id) === identity.serverId) ||
+      (identity.clientMessageId && message.client_message_id === identity.clientMessageId)
+    )) || newMessage
+    cacheHelpers.updateConversationPreview(userId, conversationId, {
+      ...reconciledMessage,
+      content: reconciledMessage.content || (
+        reconciledMessage.media_type === 'image' ? 'Sent a photo' : 'Sent a video'
+      ),
     })
     queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
   },
 
+  updateMessage: (userId, conversationId, clientMessageId, update) => {
+    if (!userId || !conversationId || !clientMessageId || typeof update !== 'function') return
+    queryClient.setQueryData(messageQueryKey(userId, conversationId), (oldData) => {
+      if (!Array.isArray(oldData)) return oldData
+      return oldData.map((message) => (
+        message.client_message_id === clientMessageId && !getMessageIdentity(message).serverId
+          ? update(message)
+          : message
+      ))
+    })
+  },
+
+  updateConversationPreview: (userId, conversationId, message) => {
+    if (!userId || !conversationId || !message) return
+    queryClient.setQueryData(['conversations', userId], (oldData) => {
+      if (!Array.isArray(oldData)) return oldData
+      return oldData.map((conversation) => {
+        if (String(conversation.id) !== String(conversationId)) return conversation
+
+        const previous = conversation.last_message
+        if (
+          Number.isFinite(previous?.local_order) &&
+          Number.isFinite(message.local_order) &&
+          message.local_order < previous.local_order
+        ) {
+          return conversation
+        }
+        const isSameMessage = (
+          previous?.id === message.id ||
+          (previous?.client_message_id && previous.client_message_id === message.client_message_id)
+        )
+        const previousTime = Date.parse(previous?.created_at || conversation.updated_at || '') || 0
+        const messageTime = Date.parse(message.created_at || '') || 0
+        if (!isSameMessage && previous && messageTime < previousTime) return conversation
+
+        return {
+          ...conversation,
+          last_message: message,
+          updated_at: message.created_at || conversation.updated_at,
+        }
+      })
+    })
+  },
+
   removeMessage: (userId, conversationId, messageId) => {
     if (!userId || !conversationId || !messageId) return
-    queryClient.setQueryData(['messages', userId, conversationId], (oldData) => {
+    const key = messageQueryKey(userId, conversationId)
+    void queryClient.cancelQueries({ queryKey: key, exact: true })
+    const currentMessages = queryClient.getQueryData(key)
+    if (Array.isArray(currentMessages)) {
+      const deletedMessage = currentMessages.find((message) => String(message.id) === String(messageId))
+      if (deletedMessage) rememberDeletedMessage(userId, conversationId, deletedMessage)
+    }
+    rememberDeletedMessage(userId, conversationId, { id: String(messageId) })
+    queryClient.setQueryData(key, (oldData) => {
       if (!Array.isArray(oldData)) return oldData
-      return oldData.filter((m) => m.id !== messageId)
+      return oldData.filter((message) => String(message.id) !== String(messageId))
     })
     queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
   },
 
   clearConversationMessages: (userId, conversationId) => {
     if (!userId || !conversationId) return
-    queryClient.setQueryData(['messages', userId, conversationId], () => [])
+    const key = messageQueryKey(userId, conversationId)
+    void queryClient.cancelQueries({ queryKey: key, exact: true })
+    const currentMessages = queryClient.getQueryData(key)
+    if (Array.isArray(currentMessages)) {
+      currentMessages.forEach((message) => rememberDeletedMessage(userId, conversationId, message))
+    }
+    queryClient.setQueryData(key, () => [])
     queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
   },
 
   // Complete User Cache Eviction on Logout / Switch Account
   clearUserCache: () => {
+    deletedMessageIdsByConversation.clear()
     queryClient.clear()
   },
 }

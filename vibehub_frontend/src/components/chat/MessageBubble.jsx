@@ -1,11 +1,12 @@
 import { memo } from 'react'
-import { Trash2 } from 'lucide-react'
+import { RefreshCw, Trash2 } from 'lucide-react'
 
 const MessageBubble = ({
   msg,
   isMe,
   partner,
   onDelete,
+  onRetry,
   onViewMedia
 }) => {
   const isOptimistic = msg.isOptimistic
@@ -94,7 +95,16 @@ const MessageBubble = ({
           {isMe && (
             <span className="text-[9px]">
               {isFailed ? (
-                <span className="text-rose-500 font-bold">Failed</span>
+                <button
+                  type="button"
+                  onClick={() => onRetry?.(msg)}
+                  className="flex items-center gap-1 text-rose-500 font-bold hover:text-rose-600 cursor-pointer"
+                  title="Retry sending message"
+                  aria-label="Retry sending message"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Retry
+                </button>
               ) : isOptimistic ? (
                 <span className="text-indigo-400 font-bold">Sending...</span>
               ) : (

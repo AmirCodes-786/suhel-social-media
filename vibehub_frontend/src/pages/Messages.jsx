@@ -37,13 +37,13 @@ const Messages = () => {
   const queryClient = useQueryClient()
 
   const currentUserId = user?.id || user?._id
+  const accountSessionRef = useRef({ userId: currentUserId, generation: 0 })
 
   // Viewport tracking hook for mobile chrome and virtual keyboard
   const { viewportHeight, isKeyboardOpen } = useChatViewport()
 
   const [activeConversation, setActiveConversation] = useState(null)
   const [viewerMedia, setViewerMedia] = useState(null)
-  const [sending, setSending] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [convSearchQuery, setConvSearchQuery] = useState('')
   const [deleteMsgModal, setDeleteMsgModal] = useState({ isOpen: false, messageId: null })
@@ -61,6 +61,17 @@ const Messages = () => {
   const prevConvIdRef = useRef(null)
   const prevMessagesLengthRef = useRef(0)
   const prevScrollHeightRef = useRef(0)
+  const pendingSendIdsRef = useRef(new Set())
+  const localSendOrderRef = useRef(0)
+
+  useEffect(() => {
+    if (accountSessionRef.current.userId !== currentUserId) {
+      accountSessionRef.current = {
+        userId: currentUserId,
+        generation: accountSessionRef.current.generation + 1,
+      }
+    }
+  }, [currentUserId])
 
   // 1. TanStack Query: Conversations List
   const {
@@ -101,34 +112,19 @@ const Messages = () => {
   } = useQuery({
     queryKey: ['messages', currentUserId, activeConversation?.id],
     queryFn: async () => {
-      if (!activeConversation?.id) return []
-      const data = await chatService.getMessages(activeConversation.id)
+      const conversationId = activeConversation?.id
+      if (!conversationId) return []
+      const data = await chatService.getMessages(conversationId)
       // Background mark-as-read
-      chatService.markAsRead(activeConversation.id, currentUserId).catch(() => {})
+      chatService.markAsRead(conversationId, currentUserId).catch(() => {})
 
-      // Preserve any pending optimistic messages currently in cache
-      const currentCache = queryClient.getQueryData(['messages', currentUserId, activeConversation.id])
-      const pendingOptimistic = Array.isArray(currentCache)
-        ? currentCache.filter((m) => m.isOptimistic || m.id?.toString().startsWith('temp-'))
-        : []
-
-      if (pendingOptimistic.length > 0 && Array.isArray(data)) {
-        // Keep optimistic messages that haven't been returned by server yet
-        const notYetInServer = pendingOptimistic.filter(
-          (opt) =>
-            !data.some(
-              (serverMsg) =>
-                serverMsg.id === opt.id ||
-                serverMsg.id === opt._optimisticId ||
-                (serverMsg.content === opt.content &&
-                  serverMsg.sender === opt.sender &&
-                  Math.abs(new Date(serverMsg.created_at) - new Date(opt.created_at)) < 30000)
-            )
-        )
-        return [...data, ...notYetInServer]
-      }
-
-      return data || []
+      const currentCache = queryClient.getQueryData(['messages', currentUserId, conversationId])
+      return cacheHelpers.reconcileMessageSnapshot(
+        currentUserId,
+        conversationId,
+        currentCache,
+        data
+      )
     },
     enabled: Boolean(currentUserId && activeConversation?.id),
     staleTime: 15 * 1000,
@@ -273,49 +269,49 @@ const Messages = () => {
     }
   }, [currentUserId, conversations, refetchConversations, user])
 
-  const handleSendMessage = useCallback(async ({ content, mediaFile, mediaType, mediaPreview }) => {
+  const handleSendMessage = useCallback(async ({
+    content,
+    mediaFile,
+    mediaType,
+    mediaPreview,
+    clientMessageId = globalThis.crypto.randomUUID(),
+  }) => {
     if (!content && !mediaFile) return
     if (!currentUserId || !activeConversation) return
 
-    const messageText = content
-    const tempId = `temp-${Date.now()}`
+    if (pendingSendIdsRef.current.has(clientMessageId)) return
+    pendingSendIdsRef.current.add(clientMessageId)
 
-    // Optimistic message
+    const conversationId = activeConversation.id
+    const userIdAtSend = String(currentUserId)
+    const sessionGeneration = accountSessionRef.current.generation
+    const localOrder = Math.max(Date.now(), localSendOrderRef.current + 1)
+    localSendOrderRef.current = localOrder
+    const canUpdateCurrentSession = () => (
+      accountSessionRef.current.generation === sessionGeneration &&
+      String(accountSessionRef.current.userId) === userIdAtSend
+    )
+    const messageText = content
+
     const optimisticMsg = {
-      id: tempId,
-      _optimisticId: tempId,
-      conversation: activeConversation.id,
+      id: `temp:${clientMessageId}`,
+      client_message_id: clientMessageId,
+      conversation: conversationId,
       sender: currentUserId,
       sender_detail: user,
       content: messageText,
       media: mediaPreview,
+      mediaFile,
       media_type: mediaType,
-      created_at: new Date().toISOString(),
+      created_at: new Date(localOrder).toISOString(),
+      local_order: localOrder,
       is_read: false,
       isOptimistic: true,
+      failed: false,
     }
 
-    cacheHelpers.appendMessage(currentUserId, activeConversation.id, optimisticMsg)
-    setSending(true)
+    cacheHelpers.appendMessage(currentUserId, conversationId, optimisticMsg)
 
-    // Instantly reflect latest message preview in conversations sidebar optimistically
-    queryClient.setQueryData(['conversations', currentUserId], (old) => {
-      if (!Array.isArray(old)) return old
-      return old.map((c) =>
-        c.id === activeConversation.id
-          ? {
-              ...c,
-              last_message: {
-                content: messageText || (mediaType === 'image' ? 'Sent a photo' : 'Sent a video'),
-                created_at: optimisticMsg.created_at,
-              },
-              updated_at: optimisticMsg.created_at,
-            }
-          : c
-      ).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
-    })
-
-    // Scroll to bottom immediately on sending
     requestAnimationFrame(() => {
       scrollToBottom('smooth')
     })
@@ -326,54 +322,58 @@ const Messages = () => {
         currentUserId,
         messageText,
         mediaFile,
-        mediaType
+        mediaType,
+        clientMessageId
       )
 
-      queryClient.setQueryData(['messages', currentUserId, activeConversation.id], (old) => {
-        if (!Array.isArray(old)) return [sentData]
-        const hasTemp = old.some((m) => m.id === tempId || m._optimisticId === tempId)
-        if (hasTemp) {
-          return old.map((m) => (m.id === tempId || m._optimisticId === tempId ? sentData : m))
-        }
-        if (!old.some((m) => m.id === sentData.id)) {
-          return [...old, sentData]
-        }
-        return old
-      })
-
-      queryClient.setQueryData(['conversations', currentUserId], (old) => {
-        if (!Array.isArray(old)) return old
-        return old.map((c) =>
-          c.id === activeConversation.id
-            ? { ...c, last_message: sentData, updated_at: sentData.created_at }
-            : c
-        ).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
-      })
+      if (canUpdateCurrentSession()) {
+        cacheHelpers.appendMessage(currentUserId, conversationId, sentData)
+      }
     } catch (error) {
       console.error('Error sending message:', error)
-      queryClient.setQueryData(['messages', currentUserId, activeConversation.id], (old) => {
-        if (!Array.isArray(old)) return old
-        return old.map((m) => (m.id === tempId ? { ...m, isOptimistic: false, failed: true } : m))
-      })
+      if (canUpdateCurrentSession()) {
+        cacheHelpers.updateMessage(
+          currentUserId,
+          conversationId,
+          clientMessageId,
+          (message) => ({ ...message, isOptimistic: true, failed: true, retryable: true })
+        )
+      }
     } finally {
-      setSending(false)
+      pendingSendIdsRef.current.delete(clientMessageId)
     }
-  }, [currentUserId, activeConversation, user, queryClient, scrollToBottom])
+  }, [currentUserId, activeConversation, user, scrollToBottom])
+
+  const handleRetryMessage = useCallback((message) => {
+    if (!message?.client_message_id) return
+    void handleSendMessage({
+      content: message.content,
+      mediaFile: message.mediaFile,
+      mediaType: message.media_type,
+      mediaPreview: message.media,
+      clientMessageId: message.client_message_id,
+    })
+  }, [handleSendMessage])
 
   const handleDeleteMessage = useCallback((messageId) => {
-    setDeleteMsgModal({ isOpen: true, messageId })
-  }, [])
+    setDeleteMsgModal({
+      isOpen: true,
+      messageId,
+      conversationId: activeConversation?.id,
+      userId: currentUserId,
+    })
+  }, [activeConversation, currentUserId])
 
   const confirmDeleteMessage = useCallback(async () => {
-    const { messageId } = deleteMsgModal
-    if (!messageId || !activeConversation) return
+    const { messageId, conversationId, userId } = deleteMsgModal
+    if (!messageId || !conversationId || !userId) return
     try {
       await chatService.deleteMessage(messageId)
-      cacheHelpers.removeMessage(currentUserId, activeConversation.id, messageId)
+      cacheHelpers.removeMessage(userId, conversationId, messageId)
     } catch (error) {
       console.error('Error deleting message:', error)
     }
-  }, [deleteMsgModal, activeConversation, currentUserId])
+  }, [deleteMsgModal])
 
   const handleClearChat = useCallback(() => {
     if (!activeConversation) return
@@ -676,15 +676,16 @@ const Messages = () => {
                     <p className="text-xs">No messages yet. Say hi to start the conversation!</p>
                   </div>
                 ) : (
-                  messages.map((msg, index) => {
+                  messages.map((msg) => {
                     const isMe = msg.sender === currentUserId
                     return (
                       <MessageBubble
-                        key={msg.client_id || msg.id || index}
+                        key={msg.client_message_id || msg.id}
                         msg={msg}
                         isMe={isMe}
                         partner={activePartner}
                         onDelete={handleDeleteMessage}
+                        onRetry={handleRetryMessage}
                         onViewMedia={setViewerMedia}
                       />
                     )
@@ -697,7 +698,6 @@ const Messages = () => {
               <ChatComposer
                 ref={composerRef}
                 onSendMessage={handleSendMessage}
-                sending={sending}
                 theme={theme}
               />
             </>

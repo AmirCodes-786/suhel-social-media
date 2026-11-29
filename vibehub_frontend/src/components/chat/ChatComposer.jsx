@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle, memo, lazy, Suspense } from 'react'
-import { Send, Paperclip, Smile, Loader2 } from 'lucide-react'
+import { Send, Paperclip, Smile } from 'lucide-react'
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 const ChatComposer = forwardRef(function ChatComposer(
-  { onSendMessage, sending = false, theme = 'dark' },
+  { onSendMessage, theme = 'dark' },
   ref
 ) {
   const [inputText, setInputText] = useState('')
@@ -15,6 +15,7 @@ const ChatComposer = forwardRef(function ChatComposer(
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
   const pickerRef = useRef(null)
+  const submissionLockRef = useRef(false)
 
   // Expose imperative handle for external auto-focusing
   useImperativeHandle(ref, () => ({
@@ -48,6 +49,7 @@ const ChatComposer = forwardRef(function ChatComposer(
   const handleFileChange = (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    submissionLockRef.current = false
     setMediaFile(file)
     const reader = new FileReader()
     reader.onloadend = () => setMediaPreview(reader.result)
@@ -57,6 +59,7 @@ const ChatComposer = forwardRef(function ChatComposer(
   }
 
   const handleRemoveMedia = () => {
+    submissionLockRef.current = false
     setMediaFile(null)
     setMediaPreview(null)
   }
@@ -64,7 +67,8 @@ const ChatComposer = forwardRef(function ChatComposer(
   const handleSend = (e) => {
     if (e && e.preventDefault) e.preventDefault()
     const trimmed = inputText.trim()
-    if (!trimmed && !mediaFile) return
+    if ((!trimmed && !mediaFile) || submissionLockRef.current) return
+    submissionLockRef.current = true
 
     const mediaType = mediaFile?.type?.startsWith('video/')
       ? 'video'
@@ -91,6 +95,7 @@ const ChatComposer = forwardRef(function ChatComposer(
   }
 
   const handleTextareaChange = (e) => {
+    submissionLockRef.current = false
     setInputText(e.target.value)
     // Auto-grow height smoothly
     e.target.style.height = 'auto'

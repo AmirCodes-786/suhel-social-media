@@ -158,6 +158,7 @@ export const formatMessage = (message, currentUserId = null) => {
     conversation: message.conversation ? (message.conversation._id || message.conversation).toString() : null,
     sender: senderId,
     sender_detail: senderObj ? formatUser(senderObj, currentUserId) : null,
+    client_message_id: message.client_message_id || null,
     content: message.content || '',
     media: message.media || null,
     media_type: message.media_type || 'text',
