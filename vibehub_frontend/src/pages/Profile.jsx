@@ -20,8 +20,10 @@ import {
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { postsService, profilesService, followsService, chatService } from '../supabaseService'
+import { postsService, profilesService, followsService } from '../supabaseService'
 import { cacheHelpers } from '../context/QueryProvider'
+import { prefetchRoute } from '../utils/routeLoader'
+import { perfMonitor } from '../utils/perfMonitor'
 import PageTransition from '../components/PageTransition'
 import { motion } from 'framer-motion'
 import MediaViewerModal from '../components/MediaViewerModal'
@@ -152,14 +154,10 @@ const Profile = () => {
     }
   }
 
-  const handleStartMessage = async () => {
+  const handleStartMessage = () => {
     if (!currentUserId || !profileUser) return
-    try {
-      const convId = await chatService.getOrCreateConversation(currentUserId, profileUser.id)
-      navigate('/messages', { state: { activeConversationId: convId } })
-    } catch (error) {
-      console.error('Error starting conversation:', error)
-    }
+    perfMonitor.startNavigation('/messages')
+    navigate('/messages', { state: { targetPartner: profileUser } })
   }
 
   const handleProfileUpdated = (updatedUser) => {
@@ -232,13 +230,13 @@ const Profile = () => {
 
         {/* Center: Search */}
         <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center relative w-96">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-400" />
           <input
             type="text"
             placeholder="Search vibe..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
           />
         </form>
 
@@ -399,13 +397,16 @@ const Profile = () => {
                       >
                         {profileUser?.is_following ? 'Following' : 'Follow'}
                       </button>
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.94 }}
+                        onMouseEnter={() => prefetchRoute('/messages', currentUserId)}
+                        onTouchStart={() => prefetchRoute('/messages', currentUserId)}
                         onClick={handleStartMessage}
                         className="px-3.5 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 hover:text-slate-800 dark:hover:text-white rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
                         <span>Message</span>
-                      </button>
+                      </motion.button>
                     </>
                   )}
                 </div>
@@ -419,7 +420,7 @@ const Profile = () => {
                     <Loader2 className="h-3 w-3 animate-spin text-indigo-500 opacity-60" title="Refreshing in background" />
                   )}
                 </div>
-                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold">@{profileUser?.username}</span>
+                <span className="text-[11px] text-slate-400 dark:text-slate-400 font-semibold">@{profileUser?.username}</span>
 
                 {/* Biography */}
                 {profileUser?.profile?.bio && (
@@ -429,10 +430,10 @@ const Profile = () => {
                 )}
 
                 {/* Extra Meta Info Links */}
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 text-[10px] text-slate-400 dark:text-slate-500 font-bold">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 text-[10px] text-slate-400 dark:text-slate-400 font-bold">
                   {profileUser?.profile?.location && (
                     <span className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                      <MapPin className="h-3.5 w-3.5 text-slate-400 dark:text-slate-400" />
                       <span>{profileUser.profile.location}</span>
                     </span>
                   )}
@@ -455,7 +456,7 @@ const Profile = () => {
                     <span className="text-sm font-extrabold text-slate-950 dark:text-white leading-none mb-1">
                       {profileUser?.posts_count ?? posts.length}
                     </span>
-                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest">
                       Posts
                     </span>
                   </div>
@@ -466,7 +467,7 @@ const Profile = () => {
                     <span className="text-sm font-extrabold text-slate-950 dark:text-white leading-none mb-1">
                       {profileUser?.followers_count || 0}
                     </span>
-                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest">
                       Followers
                     </span>
                   </button>
@@ -477,7 +478,7 @@ const Profile = () => {
                     <span className="text-sm font-extrabold text-slate-950 dark:text-white leading-none mb-1">
                       {profileUser?.following_count || 0}
                     </span>
-                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest">
                       Following
                     </span>
                   </button>
@@ -494,7 +495,7 @@ const Profile = () => {
                     className={`relative flex-1 py-3 text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-all cursor-pointer ${
                       activeTab === 'posts'
                         ? 'text-indigo-600 dark:text-indigo-400'
-                        : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+                        : 'text-slate-400 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
                     }`}
                   >
                     <Grid className="h-4 w-4 relative z-10" />
@@ -517,7 +518,7 @@ const Profile = () => {
                       className={`relative flex-1 py-3 text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-all cursor-pointer ${
                         activeTab === 'saved'
                           ? 'text-indigo-600 dark:text-indigo-400'
-                          : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+                          : 'text-slate-400 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
                       }`}
                     >
                       <Bookmark className="h-4 w-4 relative z-10" />
@@ -571,7 +572,7 @@ const Profile = () => {
                         </button>
                       </div>
                     ) : posts.length === 0 ? (
-                      <div className="text-center py-20 text-xs text-slate-400 dark:text-slate-500 font-light bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
+                      <div className="text-center py-20 text-xs text-slate-400 dark:text-slate-400 font-light bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
                         This user hasn't uploaded any posts yet.
                       </div>
                     ) : (
@@ -618,7 +619,7 @@ const Profile = () => {
                         </button>
                       </div>
                     ) : savedPosts.length === 0 ? (
-                      <div className="text-center py-20 text-xs text-slate-400 dark:text-slate-500 font-light bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
+                      <div className="text-center py-20 text-xs text-slate-400 dark:text-slate-400 font-light bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
                         You haven't bookmarked any posts yet.
                       </div>
                     ) : (

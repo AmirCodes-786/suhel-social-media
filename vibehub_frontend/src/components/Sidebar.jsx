@@ -95,7 +95,7 @@ const Sidebar = ({
                 )}
                 <div className="relative z-10 flex items-center gap-4 w-full">
                   <motion.div whileTap={{ scale: 0.9 }}>
-                    <Icon className={`h-5 w-5 transition-transform duration-200 group-hover:scale-105 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'}`} />
+                    <Icon className={`h-5 w-5 transition-transform duration-200 group-hover:scale-105 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300'}`} />
                   </motion.div>
                   <span>{item.name}</span>
                   {item.badge && (
@@ -137,7 +137,7 @@ const Sidebar = ({
           >
             {({ isActive }) => (
               <>
-                <Settings className={`h-5 w-5 transition-transform duration-200 group-hover:scale-105 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'}`} />
+                <Settings className={`h-5 w-5 transition-transform duration-200 group-hover:scale-105 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300'}`} />
                 <span>Settings</span>
               </>
             )}
@@ -147,7 +147,7 @@ const Sidebar = ({
             onClick={() => setShowLogoutModal(true)}
             className="w-full flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all duration-200 group cursor-pointer text-left"
           >
-            <LogOut className="h-5 w-5 text-slate-400 dark:text-slate-500 group-hover:text-rose-600 dark:group-hover:text-rose-400" />
+            <LogOut className="h-5 w-5 text-slate-400 dark:text-slate-400 group-hover:text-rose-600 dark:group-hover:text-rose-400" />
             <span>Logout</span>
           </button>
         </div>
@@ -172,13 +172,13 @@ const Sidebar = ({
               to={item.path}
               onTouchStart={() => prefetchRoute(item.path, userId, user?.username)}
               onClick={() => perfMonitor.startNavigation(item.path)}
-              className="relative flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 transition-colors focus:outline-none"
+              className="relative flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors focus:outline-none"
             >
               <motion.div
                 whileTap={{ scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 17 }}
               >
-                <Icon className={`h-5.5 w-5.5 transition-colors duration-200 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'}`} />
+                <Icon className={`h-5.5 w-5.5 transition-colors duration-200 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`} />
               </motion.div>
               {item.badge && (
                 <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 text-[8px] font-bold text-white px-1 shadow-sm ring-1 ring-white dark:ring-slate-900">
@@ -197,13 +197,13 @@ const Sidebar = ({
         })}
         <button
           onClick={onCreateClick}
-          className="flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors focus:outline-none cursor-pointer"
+          className="flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors focus:outline-none cursor-pointer"
         >
           <motion.div
             whileTap={{ scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 400, damping: 17 }}
           >
-            <PlusSquare className="h-5.5 w-5.5 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400" />
+            <PlusSquare className="h-5.5 w-5.5 text-slate-400 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400" />
           </motion.div>
         </button>
       </nav>

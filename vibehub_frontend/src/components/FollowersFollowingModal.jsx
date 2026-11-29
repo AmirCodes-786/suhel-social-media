@@ -86,7 +86,7 @@ const FollowersFollowingModal = ({ isOpen, onClose, type, username }) => {
                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">
                         {item.first_name ? `${item.first_name} ${item.last_name || ''}` : item.username}
                       </span>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-light truncate">@{item.username}</span>
+                      <span className="text-[10px] text-slate-400 dark:text-slate-400 font-light truncate">@{item.username}</span>
                     </div>
                   </Link>
                 ))}

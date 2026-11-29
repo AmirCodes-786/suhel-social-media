@@ -112,13 +112,13 @@ const Explore = () => {
 
         {/* Center: Search */}
         <form onSubmit={handleHeaderSearchSubmit} className="hidden md:flex items-center relative w-96">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-400" />
           <input
             type="text"
             placeholder="Search vibe..."
             value={headerSearchQuery}
             onChange={(e) => setHeaderSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
           />
         </form>
 
@@ -157,21 +157,21 @@ const Explore = () => {
           
           {/* Search Input */}
           <div className="relative mb-6 text-left">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400 dark:text-slate-500" />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400 dark:text-slate-400" />
             <input
               type="text"
               placeholder="Search profiles, creators, friends..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl py-3.5 pl-12 pr-4 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 placeholder-slate-400 dark:placeholder-slate-500 shadow-sm"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl py-3.5 pl-12 pr-4 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 placeholder-slate-400 dark:placeholder-slate-400 shadow-sm"
             />
           </div>
 
           {/* Search Results Display */}
           {searchQuery.trim() !== '' && (
             <div className="space-y-4 mb-6 text-left">
-              <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2">
-                <Users className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+              <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                <Users className="h-3.5 w-3.5 text-slate-400 dark:text-slate-400" />
                 <span>Matching Profiles</span>
               </h4>
 
@@ -180,7 +180,7 @@ const Explore = () => {
                   <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
                 </div>
               ) : searchResults.length === 0 ? (
-                <div className="py-6 text-slate-400 dark:text-slate-500 text-xs bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl text-center shadow-sm">
+                <div className="py-6 text-slate-400 dark:text-slate-400 text-xs bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl text-center shadow-sm">
                   No profiles match "{searchQuery}"
                 </div>
               ) : (
@@ -201,10 +201,10 @@ const Explore = () => {
                           <span className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-tight">
                             {profile.first_name ? `${profile.first_name} ${profile.last_name || ''}` : profile.username}
                           </span>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-light mt-0.5">@{profile.username}</span>
+                          <span className="text-[10px] text-slate-400 dark:text-slate-400 font-light mt-0.5">@{profile.username}</span>
                         </div>
                       </div>
-                      <ArrowRight className="h-4 w-4 text-slate-400 dark:text-slate-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors" />
+                      <ArrowRight className="h-4 w-4 text-slate-400 dark:text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors" />
                     </Link>
                   ))}
                 </div>
@@ -214,8 +214,8 @@ const Explore = () => {
 
           {/* Explore / Trending Grid */}
           <div className="space-y-6">
-            <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2 text-left">
-              <Compass className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+            <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest flex items-center gap-2 text-left">
+              <Compass className="h-3.5 w-3.5 text-slate-400 dark:text-slate-400" />
               <span>Trending Vibes</span>
             </h4>
 

@@ -138,13 +138,13 @@ const Notifications = () => {
 
         {/* Center: Search */}
         <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center relative w-96">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-400" />
           <input
             type="text"
             placeholder="Search vibe..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
           />
         </form>
 
@@ -190,7 +190,7 @@ const Notifications = () => {
               </h3>
               {/* Subtle background revalidation indicator */}
               {isFetching && !showInitialLoading && (
-                <span className="flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 animate-pulse ml-2" title="Refreshing in background...">
+                <span className="flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-400 animate-pulse ml-2" title="Refreshing in background...">
                   <Loader2 className="h-3 w-3 animate-spin text-indigo-500" />
                   <span className="hidden sm:inline">Updating</span>
                 </span>
@@ -304,7 +304,7 @@ const Notifications = () => {
                         </Link>{' '}
                         {getNotificationMessage(notif)}
                       </p>
-                      <span className="text-[9px] text-slate-400 dark:text-slate-500 font-light mt-1">
+                      <span className="text-[9px] text-slate-400 dark:text-slate-400 font-light mt-1">
                         {new Date(notif.created_at).toLocaleDateString()} at {new Date(notif.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                       </span>
                     </div>

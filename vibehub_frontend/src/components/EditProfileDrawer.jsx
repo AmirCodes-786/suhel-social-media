@@ -171,7 +171,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
             {/* General Fields */}
             <div className="space-y-4 text-left">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Username</label>
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">Username</label>
                 <input
                   type="text"
                   required
@@ -184,7 +184,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">First Name</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">First Name</label>
                   <input
                     type="text"
                     value={firstName}
@@ -194,7 +194,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Last Name</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">Last Name</label>
                   <input
                     type="text"
                     value={lastName}
@@ -206,7 +206,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Bio</label>
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">Bio</label>
                 <textarea
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
@@ -218,7 +218,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Website</label>
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">Website</label>
                 <input
                   type="url"
                   placeholder="https://example.com"
@@ -230,7 +230,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Location</label>
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-1.5">Location</label>
                 <input
                   type="text"
                   placeholder="New York, USA"

@@ -248,13 +248,13 @@ const Feed = () => {
 
         {/* Center: Search */}
         <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center relative w-96">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-400" />
           <input
             type="text"
             placeholder="Search vibe..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800 border border-transparent dark:border-slate-700/80 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-600 transition-all"
+            className="w-full bg-slate-50 dark:bg-slate-800 border border-transparent dark:border-slate-700/80 rounded-full py-2 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-600 transition-all"
           />
         </form>
 
@@ -329,7 +329,7 @@ const Feed = () => {
                           <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight truncate max-w-[95px]">
                             {suggestion.first_name || suggestion.username}
                           </span>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5 truncate max-w-[95px]">
+                          <span className="text-[9px] text-slate-400 dark:text-slate-400 mt-0.5 truncate max-w-[95px]">
                             @{suggestion.username}
                           </span>
                         </div>
@@ -425,7 +425,7 @@ const Feed = () => {
                   <div ref={sentinelRef} className="py-4 flex justify-center w-full">
                     {loadingMore && <PostCardSkeleton />}
                     {!hasMore && posts.length > 0 && (
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500 font-light">
+                      <span className="text-[11px] text-slate-400 dark:text-slate-400 font-light">
                         You're all caught up with the latest vibes ✨
                       </span>
                     )}
@@ -435,7 +435,7 @@ const Feed = () => {
             </div>
 
             {/* Mobile Footer text */}
-            <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500 font-light md:hidden">
+            <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-400 font-light md:hidden">
               VibeHub • Catch the wave
             </div>
           </main>
@@ -456,7 +456,7 @@ const Feed = () => {
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                       {vibe.tag}
                     </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-light mt-0.5">
+                    <span className="text-[10px] text-slate-400 dark:text-slate-400 font-light mt-0.5">
                       {vibe.count}
                     </span>
                   </div>
@@ -474,7 +474,7 @@ const Feed = () => {
               </div>
               <div className="space-y-4">
                 {suggestions.length === 0 ? (
-                  <span className="text-xs text-slate-400 dark:text-slate-500">No suggestions available</span>
+                  <span className="text-xs text-slate-400 dark:text-slate-400">No suggestions available</span>
                 ) : (
                   suggestions.slice(0, 3).map((suggestion) => (
                     <div key={suggestion.id} className="flex items-center justify-between">
@@ -488,7 +488,7 @@ const Feed = () => {
                           <span className="text-xs font-bold text-slate-800 dark:text-slate-200 leading-tight group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                             {suggestion.first_name || suggestion.username}
                           </span>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 font-light">
+                          <span className="text-[9px] text-slate-400 dark:text-slate-400 font-light">
                             @{suggestion.username}
                           </span>
                         </div>
@@ -506,7 +506,7 @@ const Feed = () => {
             </div>
 
             {/* Right Widget Footer */}
-            <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-400 dark:text-slate-500 font-light px-2">
+            <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-400 dark:text-slate-400 font-light px-2">
               <Link to="/" className="hover:text-slate-600 dark:hover:text-slate-300">About</Link>
               <Link to="/" className="hover:text-slate-600 dark:hover:text-slate-300">Privacy Policy</Link>
               <Link to="/" className="hover:text-slate-600 dark:hover:text-slate-300">Terms of Service</Link>

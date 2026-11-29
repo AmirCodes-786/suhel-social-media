@@ -164,7 +164,7 @@ const CreatePostModal = ({ isOpen, onClose, onPostCreated, defaultType = 'post' 
                 onChange={(e) => setContent(e.target.value)}
                 disabled={uploading}
                 rows={4}
-                className="w-full bg-transparent text-xs text-slate-800 dark:text-slate-100 border-0 resize-none focus:ring-0 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none"
+                className="w-full bg-transparent text-xs text-slate-800 dark:text-slate-100 border-0 resize-none focus:ring-0 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none"
               />
             )}
 
@@ -189,7 +189,7 @@ const CreatePostModal = ({ isOpen, onClose, onPostCreated, defaultType = 'post' 
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
                   Drag and drop photo or video
                 </p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                <p className="text-[10px] text-slate-400 dark:text-slate-400 mt-1">
                   Supported formats: JPG, PNG, MP4, WebM
                 </p>
               </div>

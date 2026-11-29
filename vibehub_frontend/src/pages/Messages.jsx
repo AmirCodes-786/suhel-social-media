@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { motion } from 'framer-motion'
 import { useAppShell } from '../components/AppShell'
 import { 
   Plus, 
@@ -89,9 +90,39 @@ const Messages = () => {
     refetchInterval: () => (!isRealtimeConnected && document.visibilityState === 'visible' ? 15000 : false),
   })
 
-  // Auto-select conversation if navigated from Profile "Message" button
+  // Auto-select or start conversation when navigated from Profile "Message" button
   useEffect(() => {
     const targetConvId = location.state?.activeConversationId
+    const targetPartner = location.state?.targetPartner
+
+    if (targetPartner && currentUserId) {
+      const existing = conversations.find(
+        (c) =>
+          c.partner?.id === targetPartner.id ||
+          c.participants_detail?.some((p) => p.id === targetPartner.id)
+      )
+      if (existing) {
+        setActiveConversation(existing)
+        navigate(location.pathname, { replace: true, state: {} })
+        return
+      }
+
+      navigate(location.pathname, { replace: true, state: {} })
+      chatService
+        .getOrCreateConversation(currentUserId, targetPartner.id)
+        .then((convId) => {
+          refetchConversations()
+          setActiveConversation({
+            id: convId,
+            partner: targetPartner,
+            participants_detail: [user, targetPartner],
+            unread_count: 0,
+          })
+        })
+        .catch((err) => console.error('Error starting conversation:', err))
+      return
+    }
+
     if (targetConvId && conversations.length > 0) {
       const match = conversations.find((c) => c.id === targetConvId)
       if (match) {
@@ -99,7 +130,7 @@ const Messages = () => {
         navigate(location.pathname, { replace: true, state: {} })
       }
     }
-  }, [location.state, location.pathname, conversations, navigate])
+  }, [location.state, location.pathname, conversations, currentUserId, user, navigate, refetchConversations])
 
   // 2. TanStack Query: Messages for Active Conversation
   const {
@@ -415,7 +446,10 @@ const Messages = () => {
   const activePartner = useMemo(() => getChatPartner(activeConversation), [activeConversation, getChatPartner])
 
   return (
-    <div 
+    <motion.div
+      initial={{ opacity: 0, x: 20 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
       className="messages-page-shell w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-outfit flex flex-col overflow-hidden relative select-none"
       style={{
         height: `${viewportHeight}px`,
@@ -433,13 +467,13 @@ const Messages = () => {
 
         {/* Center: Search */}
         <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center relative w-80 lg:w-96">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-400" />
           <input
             type="text"
             placeholder="Search vibe..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-1.5 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
+            className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-1.5 pl-10 pr-4 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
           />
         </form>
 
@@ -490,13 +524,13 @@ const Messages = () => {
 
             {/* Conversation Search Bar */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 dark:text-slate-400" />
               <input
                 type="text"
                 placeholder="Search conversations..."
                 value={convSearchQuery}
                 onChange={(e) => setConvSearchQuery(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-1.5 pl-9 pr-4 text-[11px] text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
+                className="w-full bg-slate-50 dark:bg-slate-800/80 border border-transparent dark:border-slate-700/50 rounded-full py-1.5 pl-9 pr-4 text-[11px] text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-slate-200 dark:focus:border-slate-700 transition-all"
               />
             </div>
           </div>
@@ -506,7 +540,7 @@ const Messages = () => {
             {/* Direct Message Friends Horizontal Scroll */}
             {friends.length > 0 && (
               <div className="px-2 mb-3 text-left">
-                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-2.5">
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider block mb-2.5">
                   Direct Message Friends
                 </span>
                 <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
@@ -564,10 +598,10 @@ const Messages = () => {
                 </button>
               </div>
             ) : filteredConversations.length === 0 ? (
-              <div className="text-center py-12 px-4 text-xs text-slate-400 dark:text-slate-500 font-light space-y-2 text-left">
+              <div className="text-center py-12 px-4 text-xs text-slate-400 dark:text-slate-400 font-light space-y-2 text-left">
                 <p>No conversations yet.</p>
                 {friends.length === 0 && (
-                  <p className="text-[10px] text-slate-400/85 dark:text-slate-500">Explore profiles and follow creators to start a chat!</p>
+                  <p className="text-[10px] text-slate-400/85 dark:text-slate-400">Explore profiles and follow creators to start a chat!</p>
                 )}
               </div>
             ) : (
@@ -590,7 +624,7 @@ const Messages = () => {
         </div>
 
         {/* Right Side: Chat Window Panel */}
-        <div className={`flex-1 min-h-0 flex flex-col bg-slate-50 dark:bg-slate-950 ${!activeConversation ? 'hidden md:flex justify-center items-center text-slate-400 dark:text-slate-500' : 'flex'}`}>
+        <div className={`flex-1 min-h-0 flex flex-col bg-slate-50 dark:bg-slate-950 ${!activeConversation ? 'hidden md:flex justify-center items-center text-slate-400 dark:text-slate-400' : 'flex'}`}>
           {activeConversation ? (
             <>
               {/* Chat Partner Header */}
@@ -615,7 +649,7 @@ const Messages = () => {
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-snug">
                       {activePartner?.username}
                     </span>
-                    <span className="text-[9px] text-slate-400 dark:text-slate-500 font-light flex items-center gap-1">
+                    <span className="text-[9px] text-slate-400 dark:text-slate-400 font-light flex items-center gap-1">
                       Online
                       {isMsgFetching && !showMsgSkeleton && (
                         <Loader2 className="h-2.5 w-2.5 animate-spin text-indigo-500" />
@@ -624,7 +658,7 @@ const Messages = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 sm:gap-3 text-slate-400 dark:text-slate-500">
+                <div className="flex items-center gap-2 sm:gap-3 text-slate-400 dark:text-slate-400">
                   <button className="p-2 rounded-lg hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
                     <Phone className="h-4.5 w-4.5" />
                   </button>
@@ -671,7 +705,7 @@ const Messages = () => {
                     </button>
                   </div>
                 ) : messages.length === 0 ? (
-                  <div className="text-center py-20 text-slate-400 dark:text-slate-500">
+                  <div className="text-center py-20 text-slate-400 dark:text-slate-400">
                     <MessageSquare className="h-10 w-10 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
                     <p className="text-xs">No messages yet. Say hi to start the conversation!</p>
                   </div>
@@ -707,7 +741,7 @@ const Messages = () => {
                 <MessageSquare className="h-8 w-8" />
               </div>
               <h4 className="text-base font-bold text-slate-800 dark:text-slate-200">Your Messages</h4>
-              <p className="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
+              <p className="text-xs text-slate-400 dark:text-slate-400 max-w-xs">
                 Send private photos, videos, and messages to creators and friends.
               </p>
             </div>
@@ -744,7 +778,7 @@ const Messages = () => {
         mediaUrl={viewerMedia?.url}
         mediaAlt={viewerMedia?.alt}
       />
-    </div>
+    </motion.div>
   )
 }
 

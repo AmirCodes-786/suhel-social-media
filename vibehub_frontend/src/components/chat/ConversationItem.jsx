@@ -34,7 +34,7 @@ const ConversationItem = ({
           <span className="text-xs font-bold truncate leading-tight text-slate-800 dark:text-slate-100">
             {partner?.username}
           </span>
-          <span className="text-[8px] text-slate-400 dark:text-slate-500 font-light">
+          <span className="text-[8px] text-slate-400 dark:text-slate-400 font-light">
             {conv.last_message
               ? new Date(conv.last_message.created_at).toLocaleTimeString([], {
                   hour: '2-digit',
@@ -43,7 +43,7 @@ const ConversationItem = ({
               : ''}
           </span>
         </div>
-        <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate leading-snug">
+        <p className="text-[10px] text-slate-400 dark:text-slate-400 truncate leading-snug">
           {conv.last_message?.content ||
             (conv.last_message?.media ? 'Sent a photo' : 'No messages')}
         </p>

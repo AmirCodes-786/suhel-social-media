@@ -84,7 +84,7 @@ const MessageBubble = ({
 
         {/* Timestamp & Status */}
         <div className="flex items-center gap-1.5 mt-1 px-1">
-          <span className="text-[8px] text-slate-400 dark:text-slate-500 font-light">
+          <span className="text-[8px] text-slate-400 dark:text-slate-400 font-light">
             {msg.created_at
               ? new Date(msg.created_at).toLocaleTimeString([], {
                   hour: '2-digit',

@@ -350,7 +350,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
             <span className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
               {post.author_detail?.first_name ? `${post.author_detail.first_name} ${post.author_detail.last_name || ''}` : post.author_detail?.username}
             </span>
-            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-light mt-0.5">
+            <span className="text-[10px] text-slate-400 dark:text-slate-400 font-light mt-0.5">
               @{post.author_detail?.username} • {formatTime(post.created_at)}
             </span>
           </div>
@@ -597,7 +597,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
             {/* Comment List */}
             <div className="max-h-[300px] overflow-y-auto p-4 space-y-4">
               {comments.length === 0 ? (
-                <div className="text-center py-6 text-xs text-slate-400 dark:text-slate-500 font-light">
+                <div className="text-center py-6 text-xs text-slate-400 dark:text-slate-400 font-light">
                   No comments yet. Be the first to share your thoughts!
                 </div>
               ) : (
@@ -615,7 +615,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
                           <Link to={`/profile/${comment.author_detail?.username}`} className="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400">
                             @{comment.author_detail?.username}
                           </Link>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 font-light">{formatTime(comment.created_at)}</span>
+                          <span className="text-[9px] text-slate-400 dark:text-slate-400 font-light">{formatTime(comment.created_at)}</span>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-300">{comment.content}</p>
                         <div className="flex items-center gap-3 mt-1.5">
@@ -651,7 +651,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
                             <Link to={`/profile/${reply.author_detail?.username}`} className="text-[11px] font-bold text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400">
                               @{reply.author_detail?.username}
                             </Link>
-                            <span className="text-[8px] text-slate-400 dark:text-slate-500 font-light">{formatTime(reply.created_at)}</span>
+                            <span className="text-[8px] text-slate-400 dark:text-slate-400 font-light">{formatTime(reply.created_at)}</span>
                           </div>
                           <p className="text-[11px] text-slate-600 dark:text-slate-300">{reply.content}</p>
                           {(isOwnPost || currentUserId === reply.author || currentUserId === reply.author_detail?.id) && !reply.isOptimistic && (
@@ -689,7 +689,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
                   placeholder={replyingTo ? `Write a reply...` : "Write a comment..."}
                   value={newComment}
                   onChange={(e) => setNewComment(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200/50 dark:border-slate-700 rounded-full py-2 pl-4 pr-10 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 placeholder-slate-400 dark:placeholder-slate-500 focus:bg-white dark:focus:bg-slate-850 transition-all"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200/50 dark:border-slate-700 rounded-full py-2 pl-4 pr-10 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 placeholder-slate-400 dark:placeholder-slate-400 focus:bg-white dark:focus:bg-slate-850 transition-all"
                 />
                 <button 
                   type="submit"
