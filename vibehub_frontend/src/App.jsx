@@ -1,11 +1,11 @@
 import React, { Suspense, lazy } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { AnimatePresence } from 'framer-motion'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { QueryProvider } from './context/QueryProvider'
 import ProtectedRoute from './components/ProtectedRoute'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
+import AppShell from './components/AppShell'
 import { Activity } from 'lucide-react'
 
 // Code-split pages on demand with retry logic for chunk failures
@@ -19,16 +19,38 @@ const lazyWithRetry = (importFn) =>
     })
   )
 
+const routeImporters = {
+  '/': () => import('./pages/Feed'),
+  '/explore': () => import('./pages/Explore'),
+  '/messages': () => import('./pages/Messages'),
+  '/notifications': () => import('./pages/Notifications'),
+  '/profile': () => import('./pages/Profile'),
+  '/settings': () => import('./pages/Settings'),
+  '/post': () => import('./pages/PostDetail'),
+}
+
+const prefetchedPaths = new Set()
+export const prefetchRoute = (path) => {
+  if (!path) return
+  const base = path.startsWith('/profile/') ? '/profile' : path.startsWith('/post/') ? '/post' : path
+  if (prefetchedPaths.has(base)) return
+  const importer = routeImporters[base]
+  if (importer) {
+    prefetchedPaths.add(base)
+    importer().catch(() => prefetchedPaths.delete(base))
+  }
+}
+
 const Login = lazyWithRetry(() => import('./pages/Login'))
 const Signup = lazyWithRetry(() => import('./pages/Signup'))
 const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'))
-const Feed = lazyWithRetry(() => import('./pages/Feed'))
-const Explore = lazyWithRetry(() => import('./pages/Explore'))
-const Messages = lazyWithRetry(() => import('./pages/Messages'))
-const Notifications = lazyWithRetry(() => import('./pages/Notifications'))
-const Profile = lazyWithRetry(() => import('./pages/Profile'))
-const PostDetail = lazyWithRetry(() => import('./pages/PostDetail'))
-const Settings = lazyWithRetry(() => import('./pages/Settings'))
+const Feed = lazyWithRetry(routeImporters['/'])
+const Explore = lazyWithRetry(routeImporters['/explore'])
+const Messages = lazyWithRetry(routeImporters['/messages'])
+const Notifications = lazyWithRetry(routeImporters['/notifications'])
+const Profile = lazyWithRetry(routeImporters['/profile'])
+const PostDetail = lazyWithRetry(routeImporters['/post'])
+const Settings = lazyWithRetry(routeImporters['/settings'])
 
 const RouteFallback = () => (
   <div className="min-h-screen w-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center font-outfit">
@@ -43,29 +65,28 @@ const RouteFallback = () => (
   </div>
 )
 
-const AnimatedRoutes = () => {
-  const location = useLocation()
+const AppRoutes = () => {
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <Routes location={location} key={location.pathname}>
-        {/* Public Auth Routes */}
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
+    <Routes>
+      {/* Public Auth Routes */}
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
 
-        {/* Protected Application Routes */}
-        <Route path="/" element={<ProtectedRoute><Feed /></ProtectedRoute>} />
-        <Route path="/explore" element={<ProtectedRoute><Explore /></ProtectedRoute>} />
-        <Route path="/messages" element={<ProtectedRoute><Messages /></ProtectedRoute>} />
-        <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
-        <Route path="/profile/:username" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-        <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-        <Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
+      {/* Persistent Protected Application Shell */}
+      <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
+        <Route path="/" element={<Feed />} />
+        <Route path="/explore" element={<Explore />} />
+        <Route path="/messages" element={<Messages />} />
+        <Route path="/notifications" element={<Notifications />} />
+        <Route path="/profile/:username" element={<Profile />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/post/:id" element={<PostDetail />} />
+      </Route>
 
-        {/* Fallback Catch-all Route */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AnimatePresence>
+      {/* Fallback Catch-all Route */}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 
@@ -77,7 +98,7 @@ function App() {
           <Router>
             <RouteErrorBoundary>
               <Suspense fallback={<RouteFallback />}>
-                <AnimatedRoutes />
+                <AppRoutes />
               </Suspense>
             </RouteErrorBoundary>
           </Router>

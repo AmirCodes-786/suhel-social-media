@@ -10,6 +10,12 @@ const conversationSchema = new mongoose.Schema(
         index: true,
       },
     ],
+    // Deterministic sorted key for 1-on-1 conversations ("uidA:uidB") to prevent duplicates
+    participant_key: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
   },
   {
     timestamps: true,

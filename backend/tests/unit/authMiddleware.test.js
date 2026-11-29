@@ -37,6 +37,25 @@ describe('Auth Middleware Unit Tests', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('should reject forged unsigned or wrong-secret Supabase JWTs (no jwt.decode fallback)', async () => {
+    const forgedToken = jwt.sign(
+      { sub: 'victim-uuid', email: 'victim@vibehub.com' },
+      'wrong-attacker-secret',
+      { expiresIn: '1h' }
+    );
+    const req = { headers: { authorization: `Bearer ${forgedToken}` } };
+    const res = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    };
+    const next = jest.fn();
+
+    await authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('optionalAuth should pass through with null user if no header is present', async () => {
     const req = { headers: {} };
     const res = {};

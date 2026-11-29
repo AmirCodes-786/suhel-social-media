@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import Sidebar from '../components/Sidebar'
+import { useAppShell } from '../components/AppShell'
 import { 
   Plus, 
   MessageSquare, 
@@ -15,8 +15,8 @@ import {
   RefreshCw
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../supabaseClient'
 import { chatService, followsService } from '../supabaseService'
+import { realtimeClient } from '../utils/realtimeClient'
 import { cacheHelpers } from '../context/QueryProvider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
@@ -30,6 +30,7 @@ import ConversationItem from '../components/chat/ConversationItem'
 
 const Messages = () => {
   const { user } = useAuth()
+  const { setHideMobileNav } = useAppShell()
   const { theme } = useTheme()
   const navigate = useNavigate()
   const location = useLocation()
@@ -47,6 +48,11 @@ const Messages = () => {
   const [convSearchQuery, setConvSearchQuery] = useState('')
   const [deleteMsgModal, setDeleteMsgModal] = useState({ isOpen: false, messageId: null })
   const [clearChatModalOpen, setClearChatModalOpen] = useState(false)
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState(false)
+
+  useEffect(() => {
+    return realtimeClient.onStatusChange(setIsRealtimeConnected)
+  }, [])
 
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -69,7 +75,7 @@ const Messages = () => {
     queryFn: () => chatService.getConversations(currentUserId),
     enabled: Boolean(currentUserId),
     staleTime: 30 * 1000,
-    refetchInterval: 10000,
+    refetchInterval: () => (!isRealtimeConnected && document.visibilityState === 'visible' ? 15000 : false),
   })
 
   // Auto-select conversation if navigated from Profile "Message" button
@@ -126,18 +132,23 @@ const Messages = () => {
     },
     enabled: Boolean(currentUserId && activeConversation?.id),
     staleTime: 15 * 1000,
-    refetchInterval: 4000,
+    refetchInterval: () => (!isRealtimeConnected && document.visibilityState === 'visible' ? 12000 : false),
   })
 
-  // 3. TanStack Query: Followed Friends for Quick Direct Messages
+  // 3. TanStack Query: Followed Friends for Quick Direct Messages (scoped by currentUserId)
   const {
     data: friends = [],
   } = useQuery({
-    queryKey: ['friends-following', user?.username],
+    queryKey: ['friends-following', currentUserId, user?.username],
     queryFn: () => followsService.getFollowing(user.username),
-    enabled: Boolean(user?.username),
+    enabled: Boolean(currentUserId && user?.username),
     staleTime: 60 * 1000,
   })
+
+  // Sync mobile bottom nav visibility with persistent AppShell
+  useEffect(() => {
+    setHideMobileNav(Boolean(activeConversation && isKeyboardOpen))
+  }, [activeConversation, isKeyboardOpen, setHideMobileNav])
 
   // Helper to scroll container safely without triggering window scroll
   const scrollToBottom = useCallback((behavior = 'smooth') => {
@@ -212,34 +223,7 @@ const Messages = () => {
     }
   }, [isKeyboardOpen, activeConversation, scrollToBottom])
 
-  // Supabase Realtime channel for live messages
-  useEffect(() => {
-    if (!activeConversation?.id) return
-
-    const channel = supabase
-      .channel(`room:${activeConversation.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'messages',
-        },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: ['messages', currentUserId, activeConversation.id]
-          })
-          queryClient.invalidateQueries({
-            queryKey: ['conversations', currentUserId]
-          })
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [activeConversation?.id, currentUserId, queryClient])
+  // Realtime message events are handled via AppShell's authenticated SSE realtimeClient
 
   // Auto-focus composer when typing on desktop
   useEffect(() => {
@@ -730,14 +714,6 @@ const Messages = () => {
           )}
         </div>
       </div>
-
-      {/* Mobile Navbar: sits at the bottom of the App Shell, hidden only when keyboard is actively open in chat */}
-      <Sidebar
-        onCreateClick={() => navigate('/')}
-        unreadMessagesCount={conversations.reduce((a, c) => a + (c.unread_count || 0), 0)}
-        fixedMobileNav={false}
-        hideMobileNav={Boolean(activeConversation && isKeyboardOpen)}
-      />
 
       {/* Confirmation Modal for Delete Message */}
       <ConfirmationModal

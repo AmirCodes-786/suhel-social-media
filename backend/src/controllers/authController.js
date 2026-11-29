@@ -20,6 +20,12 @@ export const register = async (req, res, next) => {
       });
     }
 
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({
+        error: 'Password must be at least 6 characters.',
+      });
+    }
+
     const cleanUsername = username.trim().toLowerCase();
     const cleanEmail = email.trim().toLowerCase();
 
@@ -150,24 +156,37 @@ export const changePassword = async (req, res, next) => {
 
 export const googleLogin = async (req, res, next) => {
   try {
-    const { credential, email: bodyEmail, name: bodyName, picture, avatar_url } = req.body;
-    let email, name, avatar;
+    const { credential } = req.body;
 
-    if (credential) {
-      const decoded = jwt.decode(credential);
-      if (!decoded || !decoded.email) {
-        return res.status(400).json({ error: 'Invalid Google credential token.' });
-      }
-      email = decoded.email.toLowerCase();
-      name = decoded.name || decoded.given_name || '';
-      avatar = decoded.picture || null;
-    } else if (bodyEmail) {
-      email = bodyEmail.toLowerCase();
-      name = bodyName || '';
-      avatar = avatar_url || picture || null;
-    } else {
-      return res.status(400).json({ error: 'Google credential or email is required.' });
+    if (!credential || !config.supabase.jwtSecret) {
+      return res.status(401).json({
+        error: 'Verified OAuth token is required.',
+      });
     }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(credential, config.supabase.jwtSecret, {
+        algorithms: ['HS256'],
+      });
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired OAuth credential token.' });
+    }
+
+    const rawEmail = decoded?.email || decoded?.user_metadata?.email;
+    const isEmailVerified =
+      decoded?.email_verified === true ||
+      decoded?.user_metadata?.email_verified === true ||
+      Boolean(decoded?.app_metadata?.provider && decoded.app_metadata.provider !== 'email');
+
+    if (!rawEmail || !isEmailVerified) {
+      return res.status(401).json({ error: 'Verified email is required for OAuth login.' });
+    }
+
+    const email = rawEmail.toLowerCase();
+    const meta = decoded.user_metadata || {};
+    const name = meta.full_name || meta.name || '';
+    const avatar = meta.avatar_url || meta.picture || null;
 
     let user = await User.findOne({ email }).populate('profile');
 

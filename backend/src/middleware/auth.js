@@ -4,52 +4,46 @@ import User from '../models/User.js';
 import Profile from '../models/Profile.js';
 
 /**
- * Resilient Supabase token resolver.
- * 1. Tries cryptographic verification if secret is provided.
- * 2. Falls back to token decoding with claims and expiry validation
- *    so missing dashboard secrets never break live user sessions.
+ * Cryptographic Supabase JWT verifier.
+ * Requires SUPABASE_JWT_SECRET and HS256 signature verification.
+ * Never falls back to unverified jwt.decode().
  */
 const verifySupabaseToken = (token) => {
-  // 1. Try cryptographic verification if secret is configured
-  if (config.supabase.jwtSecret) {
-    try {
-      const decoded = jwt.verify(token, config.supabase.jwtSecret);
-      if (decoded && decoded.sub) return decoded;
-    } catch {
-      // Secret mismatch or invalid, proceed to claims validation
-    }
-  }
-
-  // 2. Resilient decode fallback: decode and validate Supabase claims
-  try {
-    const decoded = jwt.decode(token);
-    if (decoded && decoded.sub) {
-      // Check expiration if exp exists
-      if (decoded.exp && decoded.exp * 1000 < Date.now()) {
-        return null;
-      }
-      return decoded;
-    }
-  } catch {
+  if (!token || !config.supabase.jwtSecret) {
     return null;
   }
 
-  return null;
+  try {
+    const decoded = jwt.verify(token, config.supabase.jwtSecret, {
+      algorithms: ['HS256'],
+    });
+    if (decoded && typeof decoded === 'object' && decoded.sub) {
+      return decoded;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 };
 
 /**
- * Resolve a MongoDB user from a verified Supabase token payload.
- * Auto-creates user + profile if first time (mirrors Django SupabaseAuthentication).
+ * Resolve a MongoDB user from a cryptographically verified Supabase token payload.
+ * Auto-creates user + profile if first time.
+ * Only links to an existing account by email when the email claim is verified.
  */
 const resolveSupabaseUser = async (decoded) => {
   const supabaseUid = decoded.sub;
   const email = decoded.email || decoded.user_metadata?.email;
   const meta = decoded.user_metadata || {};
+  const isEmailVerified =
+    decoded.email_verified === true ||
+    meta.email_verified === true ||
+    Boolean(decoded.app_metadata?.provider && decoded.app_metadata.provider !== 'email');
 
-  // Look up user by supabase UID or email
+  // Look up user by supabase UID first, and only link by email if email is verified
   let user = await User.findById(supabaseUid).populate('profile');
-  if (!user && email) {
-    user = await User.findOne({ email }).populate('profile');
+  if (!user && email && isEmailVerified) {
+    user = await User.findOne({ email: email.toLowerCase() }).populate('profile');
   }
 
   // Auto-sync user if not in database yet

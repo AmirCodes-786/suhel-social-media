@@ -23,6 +23,7 @@ const followSchema = new mongoose.Schema(
 );
 
 followSchema.index({ follower: 1, following: 1 }, { unique: true });
+followSchema.index({ following: 1, follower: 1 });
 
 followSchema.virtual('id').get(function () {
   return this._id;

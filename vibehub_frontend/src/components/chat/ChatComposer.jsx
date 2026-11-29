@@ -1,6 +1,7 @@
-import { useState, useRef, useEffect, forwardRef, useImperativeHandle, memo } from 'react'
+import { useState, useRef, useEffect, forwardRef, useImperativeHandle, memo, lazy, Suspense } from 'react'
 import { Send, Paperclip, Smile, Loader2 } from 'lucide-react'
-import EmojiPicker from 'emoji-picker-react'
+
+const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 const ChatComposer = forwardRef(function ChatComposer(
   { onSendMessage, sending = false, theme = 'dark' },
@@ -153,13 +154,15 @@ const ChatComposer = forwardRef(function ChatComposer(
             ref={pickerRef}
             className="absolute bottom-16 left-3 sm:left-4 z-50 shadow-2xl rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 max-w-[calc(100vw-24px)]"
           >
-            <EmojiPicker
-              theme={theme === 'dark' ? 'dark' : 'light'}
-              onEmojiClick={handleEmojiClick}
-              width="100%"
-              height={360}
-              lazyLoadEmojis={true}
-            />
+            <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading emojis...</div>}>
+              <EmojiPicker
+                theme={theme === 'dark' ? 'dark' : 'light'}
+                onEmojiClick={handleEmojiClick}
+                width="100%"
+                height={360}
+                lazyLoadEmojis={true}
+              />
+            </Suspense>
           </div>
         )}
 

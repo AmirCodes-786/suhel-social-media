@@ -3,7 +3,7 @@ import Profile from '../models/Profile.js';
 import Follow from '../models/Follow.js';
 import { populateUserCounts, populateBatchUserCounts, formatUser } from '../utils/formatters.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
-import { uploadMedia } from '../services/storageService.js';
+import { uploadMedia, sanitizeMediaUrl } from '../services/storageService.js';
 
 export const getCurrentUser = async (req, res, next) => {
   try {
@@ -68,11 +68,13 @@ export const updateCurrentUser = async (req, res, next) => {
     }
 
     // Direct string URL updates if supplied in JSON and no new file was uploaded
-    if (!hasUploadedAvatar && req.body.profile_picture && typeof req.body.profile_picture === 'string' && req.body.profile_picture !== '[object Object]') {
-      profile.profile_picture = req.body.profile_picture;
+    if (!hasUploadedAvatar && req.body.profile_picture) {
+      const safeAvatar = sanitizeMediaUrl(req.body.profile_picture);
+      if (safeAvatar) profile.profile_picture = safeAvatar;
     }
-    if (!hasUploadedCover && req.body.cover_picture && typeof req.body.cover_picture === 'string' && req.body.cover_picture !== '[object Object]') {
-      profile.cover_picture = req.body.cover_picture;
+    if (!hasUploadedCover && req.body.cover_picture) {
+      const safeCover = sanitizeMediaUrl(req.body.cover_picture);
+      if (safeCover) profile.cover_picture = safeCover;
     }
 
     await profile.save();
@@ -180,10 +182,16 @@ export const getFollowers = async (req, res, next) => {
       return res.status(404).json({ detail: 'Not found.' });
     }
 
-    const follows = await Follow.find({ following: user._id }).populate({
-      path: 'follower',
-      populate: { path: 'profile' },
-    });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const skip = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+
+    const follows = await Follow.find({ following: user._id })
+      .skip(skip)
+      .limit(limit)
+      .populate({
+        path: 'follower',
+        populate: { path: 'profile' },
+      });
 
     const rawFollowers = follows.map((f) => f.follower).filter(Boolean);
     const followerUsers = await populateBatchUserCounts(rawFollowers, req.userId);
@@ -203,10 +211,16 @@ export const getFollowing = async (req, res, next) => {
       return res.status(404).json({ detail: 'Not found.' });
     }
 
-    const follows = await Follow.find({ follower: user._id }).populate({
-      path: 'following',
-      populate: { path: 'profile' },
-    });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const skip = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+
+    const follows = await Follow.find({ follower: user._id })
+      .skip(skip)
+      .limit(limit)
+      .populate({
+        path: 'following',
+        populate: { path: 'profile' },
+      });
 
     const rawFollowing = follows.map((f) => f.following).filter(Boolean);
     const followingUsers = await populateBatchUserCounts(rawFollowing, req.userId);
@@ -224,7 +238,8 @@ export const searchUsers = async (req, res, next) => {
       return res.json([]);
     }
 
-    const regex = new RegExp(query, 'i');
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
     const users = await User.find({
       $or: [{ username: regex }, { first_name: regex }, { last_name: regex }],
     })

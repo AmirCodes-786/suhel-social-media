@@ -82,4 +82,16 @@ describe('Auth Endpoints', () => {
     const res = await request(app).get('/api/auth/me');
     expect(res.status).toBe(401);
   });
+
+  it('should reject /api/auth/google with raw unverified email or forged credential', async () => {
+    const rawEmailRes = await request(app)
+      .post('/api/auth/google')
+      .send({ email: 'victim@vibehub.com', name: 'Attacker' });
+    expect(rawEmailRes.status).toBe(401);
+
+    const forgedCredRes = await request(app)
+      .post('/api/auth/google')
+      .send({ credential: 'eyJhbGciOiJub25lIn0.eyJlbWFpbCI6InZpY3RpbUB2aWJlaHViLmNvbSJ9.' });
+    expect(forgedCredRes.status).toBe(401);
+  });
 });

@@ -14,8 +14,6 @@ export const queryClient = new QueryClient({
       refetchOnReconnect: true,
       // Retry once on failure
       retry: 1,
-      // Important: Don't throw away previous data during background refetch
-      placeholderData: (previousData) => previousData,
     },
   },
 })
@@ -33,6 +31,18 @@ export const cacheHelpers = {
     if (!userId) return
     queryClient.setQueryData(['feed', userId], (oldData) => {
       if (!oldData) return oldData
+      if (Array.isArray(oldData.pages)) {
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page) => {
+            if (!Array.isArray(page)) return page
+            const updated = page.map((p) => (p.id === postId ? updater(p) : p))
+            updated.hasMore = page.hasMore
+            updated.nextCursor = page.nextCursor
+            return updated
+          }),
+        }
+      }
       if (Array.isArray(oldData)) {
         const updated = oldData.map((p) => (p.id === postId ? updater(p) : p))
         updated.hasMore = oldData.hasMore
@@ -46,22 +56,54 @@ export const cacheHelpers = {
   removeFeedPost: (userId, postId) => {
     if (!userId) return
     queryClient.setQueryData(['feed', userId], (oldData) => {
-      if (!oldData || !Array.isArray(oldData)) return oldData
-      const filtered = oldData.filter((p) => p.id !== postId)
-      filtered.hasMore = oldData.hasMore
-      filtered.nextCursor = oldData.nextCursor
-      return filtered
+      if (!oldData) return oldData
+      if (Array.isArray(oldData.pages)) {
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page) => {
+            if (!Array.isArray(page)) return page
+            const filtered = page.filter((p) => p.id !== postId)
+            filtered.hasMore = page.hasMore
+            filtered.nextCursor = page.nextCursor
+            return filtered
+          }),
+        }
+      }
+      if (Array.isArray(oldData)) {
+        const filtered = oldData.filter((p) => p.id !== postId)
+        filtered.hasMore = oldData.hasMore
+        filtered.nextCursor = oldData.nextCursor
+        return filtered
+      }
+      return oldData
     })
   },
 
   prependFeedPost: (userId, newPost) => {
     if (!userId || !newPost) return
     queryClient.setQueryData(['feed', userId], (oldData) => {
-      if (!oldData || !Array.isArray(oldData)) return [newPost]
-      const next = [newPost, ...oldData]
-      next.hasMore = oldData.hasMore
-      next.nextCursor = oldData.nextCursor
-      return next
+      if (!oldData) {
+        return { pages: [[newPost]], pageParams: [null] }
+      }
+      if (Array.isArray(oldData.pages)) {
+        const firstPage = Array.isArray(oldData.pages[0]) ? oldData.pages[0] : []
+        if (firstPage.some((p) => p.id === newPost.id)) return oldData
+        const nextFirst = [newPost, ...firstPage]
+        nextFirst.hasMore = firstPage.hasMore
+        nextFirst.nextCursor = firstPage.nextCursor
+        return {
+          ...oldData,
+          pages: [nextFirst, ...oldData.pages.slice(1)],
+        }
+      }
+      if (Array.isArray(oldData)) {
+        if (oldData.some((p) => p.id === newPost.id)) return oldData
+        const next = [newPost, ...oldData]
+        next.hasMore = oldData.hasMore
+        next.nextCursor = oldData.nextCursor
+        return next
+      }
+      return oldData
     })
   },
 

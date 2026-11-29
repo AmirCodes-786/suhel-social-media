@@ -1,4 +1,5 @@
 import Notification from '../models/Notification.js';
+import { emitToUser } from './realtimeBus.js';
 
 export const createNotification = async ({
   recipient,
@@ -37,6 +38,13 @@ export const createNotification = async ({
       post,
       comment,
       is_read: false,
+    });
+
+    emitToUser(recipientId, 'notification:new', {
+      id: notification._id.toString(),
+      type,
+      sender: senderId,
+      created_at: notification.createdAt,
     });
 
     return notification;

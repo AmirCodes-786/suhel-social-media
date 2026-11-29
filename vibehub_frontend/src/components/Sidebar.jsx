@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { prefetchRoute } from '../App'
 import { 
   Home, 
   Search, 
@@ -74,6 +75,8 @@ const Sidebar = ({
               <NavLink
                 key={item.name}
                 to={item.path}
+                onMouseEnter={() => prefetchRoute(item.path)}
+                onFocus={() => prefetchRoute(item.path)}
                 className={`
                   relative flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group
                   ${isActive ? 'text-indigo-600 dark:text-indigo-400 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'}
@@ -117,6 +120,8 @@ const Sidebar = ({
         <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-1.5">
           <NavLink
             to="/settings"
+            onMouseEnter={() => prefetchRoute('/settings')}
+            onFocus={() => prefetchRoute('/settings')}
             className={({ isActive }) => `
               flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group
               ${isActive 

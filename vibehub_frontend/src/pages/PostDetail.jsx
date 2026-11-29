@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import Sidebar from '../components/Sidebar'
 import PostCard from '../components/PostCard'
 import CreatePostModal from '../components/CreatePostModal'
 import { ArrowLeft, Loader2, Activity, Plus, AlertCircle } from 'lucide-react'
@@ -115,10 +114,6 @@ const PostDetail = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex pt-16 md:pl-64">
-        
-        {/* Left Sidebar navigation */}
-        <Sidebar onCreateClick={() => setIsCreateOpen(true)} />
-
         {/* Main Content */}
         <main className="flex-1 max-w-xl mx-auto px-4 py-6 md:py-8 flex flex-col min-w-0">
           

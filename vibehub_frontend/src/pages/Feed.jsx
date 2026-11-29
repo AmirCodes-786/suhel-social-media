@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import Sidebar from '../components/Sidebar'
 import StoriesBar from '../components/StoriesBar'
 import PostCard from '../components/PostCard'
 import FeedSkeleton, { PostCardSkeleton } from '../components/FeedSkeleton'
@@ -9,7 +8,7 @@ import PageTransition from '../components/PageTransition'
 import { Activity, Plus, Search, Users, Settings as SettingsIcon, AlertCircle, RefreshCw, WifiOff } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { cacheHelpers } from '../context/QueryProvider'
 import { getOptimizedProfilePic } from '../utils/cloudinary'
 import {
@@ -17,8 +16,6 @@ import {
   storiesService,
   profilesService,
   followsService,
-  notificationsService,
-  chatService
 } from '../supabaseService'
 
 const Feed = () => {
@@ -26,14 +23,10 @@ const Feed = () => {
   const userId = user?.id || user?._id
   const navigate = useNavigate()
 
-  const [extraPosts, setExtraPosts] = useState([])
-  const [extraNextCursor, setExtraNextCursor] = useState(null)
-  const [extraHasMore, setExtraHasMore] = useState(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createDefaultType, setCreateDefaultType] = useState('post')
   const [activeStoryGroup, setActiveStoryGroup] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [loadingMore, setLoadingMore] = useState(false)
   const [deferSecondary, setDeferSecondary] = useState(true)
   const sentinelRef = useRef(null)
 
@@ -45,47 +38,59 @@ const Feed = () => {
     }
   }, [deferSecondary])
 
-  // 1. TanStack Query: Feed Posts
+  // 1. TanStack InfiniteQuery: Feed Posts with compound cursor & deduplication
   const {
-    data: initialFeedPosts,
+    data: feedPages,
     isLoading: loadingFeed,
     isFetching: isFeedFetching,
+    isFetchingNextPage: loadingMore,
+    hasNextPage: hasMore,
+    fetchNextPage,
     isError: isFeedError,
     error: feedError,
     refetch: refetchFeed,
-  } = useQuery({
+  } = useInfiniteQuery({
     queryKey: ['feed', userId],
-    queryFn: async () => {
-      const data = await postsService.getFeed(userId, { limit: 8 })
+    queryFn: async ({ pageParam = null }) => {
+      const data = await postsService.getFeed(userId, {
+        limit: pageParam ? 10 : 8,
+        cursor: pageParam || undefined,
+      })
       return data || []
     },
+    initialPageParam: null,
+    getNextPageParam: (lastPage) => (lastPage?.hasMore && lastPage?.nextCursor ? lastPage.nextCursor : undefined),
     enabled: Boolean(userId),
     staleTime: 60 * 1000, // 1 min freshness
   })
 
   // Once the main feed has loaded (or errored), release the deferred queries
   useEffect(() => {
-    if ((initialFeedPosts || isFeedError) && deferSecondary) {
+    if ((feedPages || isFeedError) && deferSecondary) {
       if ('requestIdleCallback' in window) {
         window.requestIdleCallback(() => setDeferSecondary(false))
       } else {
         setTimeout(() => setDeferSecondary(false), 200)
       }
     }
-  }, [initialFeedPosts, isFeedError, deferSecondary])
+  }, [feedPages, isFeedError, deferSecondary])
 
-  // Maximum extra posts to accumulate in a single session.
-  // content-visibility: auto on PostCard handles paint virtualization for off-screen cards.
-  // This limit prevents memory growth from unbounded fetching, not from rendering.
-  const MAX_EXTRA_POSTS = 200
-
-  const posts = useMemo(
-    () => [...(initialFeedPosts || []), ...extraPosts],
-    [initialFeedPosts, extraPosts]
-  )
-
-  const hasMore = extraHasMore !== null ? extraHasMore : Boolean(initialFeedPosts?.hasMore)
-  const nextCursor = extraNextCursor !== null ? extraNextCursor : (initialFeedPosts?.nextCursor || null)
+  // Flatten and deduplicate posts across pages
+  const posts = useMemo(() => {
+    if (!feedPages?.pages) return []
+    const seen = new Set()
+    const result = []
+    for (const page of feedPages.pages) {
+      if (!Array.isArray(page)) continue
+      for (const post of page) {
+        if (post?.id && !seen.has(post.id)) {
+          seen.add(post.id)
+          result.push(post)
+        }
+      }
+    }
+    return result
+  }, [feedPages])
 
   // 2. TanStack Query: Stories
   const {
@@ -115,47 +120,11 @@ const Feed = () => {
     staleTime: 5 * 60 * 1000,
   })
 
-  // 4. TanStack Query: Unread Notification & Chat Badges (with 30s background sync)
-  const {
-    data: badges = { unreadNotifications: 0, unreadMessages: 0 },
-  } = useQuery({
-    queryKey: ['unread-badges', userId],
-    queryFn: async () => {
-      const [notifCount, chatCount] = await Promise.all([
-        notificationsService.getUnreadCount(),
-        chatService.getUnreadCount(),
-      ])
-      return {
-        unreadNotifications: notifCount || 0,
-        unreadMessages: chatCount || 0,
-      }
-    },
-    enabled: Boolean(userId) && !deferSecondary,
-    staleTime: 30 * 1000,
-    refetchInterval: 30000,
-  })
-
   // Load next batch of posts via cursor (infinite scroll)
-  const loadMorePosts = useCallback(async () => {
-    if (!userId || loadingMore || !hasMore || !nextCursor) return
-    if (extraPosts.length >= MAX_EXTRA_POSTS) return
-    setLoadingMore(true)
-    try {
-      const nextBatch = await postsService.getFeed(userId, { limit: 10, cursor: nextCursor })
-      if (nextBatch && nextBatch.length > 0) {
-        setExtraPosts((prev) => [...prev, ...nextBatch])
-        setExtraHasMore(Boolean(nextBatch.hasMore))
-        setExtraNextCursor(nextBatch.nextCursor || null)
-      } else {
-        setExtraHasMore(false)
-      }
-    } catch (error) {
-      console.error('Error loading more posts:', error)
-      setExtraHasMore(false)
-    } finally {
-      setLoadingMore(false)
-    }
-  }, [userId, loadingMore, hasMore, nextCursor, extraPosts.length])
+  const loadMorePosts = useCallback(() => {
+    if (!userId || loadingMore || !hasMore) return
+    fetchNextPage()
+  }, [userId, loadingMore, hasMore, fetchNextPage])
 
   // Infinite Scroll IntersectionObserver
   useEffect(() => {
@@ -190,18 +159,15 @@ const Feed = () => {
   const handleLikeUpdate = useCallback((postId, isLiked, likesCount) => {
     const updater = (p) => (p.id === postId ? { ...p, is_liked: isLiked, likes_count: likesCount } : p)
     cacheHelpers.updateFeedPost(userId, postId, updater)
-    setExtraPosts((prev) => prev.map(updater))
   }, [userId])
 
   const handleSaveUpdate = useCallback((postId, isSaved) => {
     const updater = (p) => (p.id === postId ? { ...p, is_saved: isSaved } : p)
     cacheHelpers.updateFeedPost(userId, postId, updater)
-    setExtraPosts((prev) => prev.map(updater))
   }, [userId])
 
   const handleDeletePost = useCallback((postId) => {
     cacheHelpers.removeFeedPost(userId, postId)
-    setExtraPosts((prev) => prev.filter((p) => p.id !== postId))
   }, [userId])
 
   const handleStoryViewed = () => {
@@ -297,13 +263,6 @@ const Feed = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex pt-16 md:pl-64">
-        {/* Left Sidebar navigation */}
-        <Sidebar
-          onCreateClick={() => setIsCreateOpen(true)}
-          unreadMessagesCount={badges.unreadMessages}
-          unreadNotificationsCount={badges.unreadNotifications}
-        />
-
         {/* Central Feed Columns */}
         <div className="flex-1 flex flex-col lg:flex-row justify-center min-w-0">
           {/* Feed Column */}

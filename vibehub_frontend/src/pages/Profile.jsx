@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import Sidebar from '../components/Sidebar'
 import PostCard from '../components/PostCard'
 import CreatePostModal from '../components/CreatePostModal'
 import EditProfileDrawer from '../components/EditProfileDrawer'
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../supabaseClient'
 import { postsService, profilesService, followsService, chatService } from '../supabaseService'
 import { cacheHelpers } from '../context/QueryProvider'
 import PageTransition from '../components/PageTransition'
@@ -110,33 +108,6 @@ const Profile = () => {
     queryClient.setQueryData(['saved-posts', currentUserId], filter)
     cacheHelpers.removeFeedPost(currentUserId, postId)
   }, [queryClient, targetUsername, currentUserId])
-
-  // Realtime subscription for deleted posts
-  useEffect(() => {
-    if (!currentUserId) return
-
-    const channel = supabase
-      .channel('profile-posts-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'posts',
-        },
-        (payload) => {
-          const deletedId = payload.old?.id
-          if (deletedId) {
-            handleDeletePost(deletedId)
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [currentUserId, handleDeletePost])
 
   const handleFollowToggle = async () => {
     if (!currentUserId || !profileUser) return
@@ -280,10 +251,6 @@ const Profile = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex pt-16 md:pl-64">
-        
-        {/* Left Sidebar navigation */}
-        <Sidebar onCreateClick={() => setIsCreateOpen(true)} />
-
         {/* Main Profile Area */}
         <main className="flex-1 max-w-xl mx-auto flex flex-col min-w-0 py-6 md:py-8 px-4">
           

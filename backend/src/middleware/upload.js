@@ -24,7 +24,6 @@ const fileFilter = (req, file, cb) => {
     'image/png',
     'image/webp',
     'image/gif',
-    'image/svg+xml',
     'video/mp4',
     'video/webm',
     'video/quicktime',
@@ -33,7 +32,9 @@ const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error(`Unsupported file type: ${file.mimetype}`), false);
+    const err = new Error(`Unsupported file type: ${file.mimetype}`);
+    err.statusCode = 400;
+    cb(err, false);
   }
 };
 

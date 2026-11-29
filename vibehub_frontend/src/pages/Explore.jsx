@@ -1,12 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import Sidebar from '../components/Sidebar'
 import PostCard from '../components/PostCard'
 import CreatePostModal from '../components/CreatePostModal'
 import PageTransition from '../components/PageTransition'
 import { Search, Compass, Users, Loader2, ArrowRight, Activity, Plus } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../supabaseClient'
 import { profilesService, postsService } from '../supabaseService'
 
 const Explore = () => {
@@ -66,32 +64,6 @@ const Explore = () => {
   useEffect(() => {
     if (user) {
       fetchTrendingPosts()
-    }
-  }, [user])
-
-  useEffect(() => {
-    if (!user) return
-
-    const channel = supabase
-      .channel('explore-posts-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'posts',
-        },
-        (payload) => {
-          const deletedId = payload.old?.id
-          if (deletedId) {
-            setTrendingPosts((prev) => prev.filter((p) => p.id !== deletedId))
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
     }
   }, [user])
 
@@ -177,10 +149,6 @@ const Explore = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex pt-16 md:pl-64">
-        
-        {/* Left Sidebar navigation */}
-        <Sidebar onCreateClick={() => setIsCreateOpen(true)} />
-
         {/* Main Content */}
         <main className="flex-1 max-w-xl mx-auto px-4 py-6 md:py-8 flex flex-col min-w-0">
           

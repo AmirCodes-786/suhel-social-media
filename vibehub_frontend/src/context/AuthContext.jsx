@@ -60,7 +60,15 @@ export const AuthProvider = ({ children }) => {
   // Track backend connectivity for UI awareness
   const [backendStatus, setBackendStatus] = useState('online') // 'online' | 'offline' | 'connecting'
 
-  const initRef = useRef(false)
+  const requestVersionRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
 // Helper to construct a local user representation from Supabase user metadata
 const buildSupabaseUser = (supabaseUser) => {
@@ -134,17 +142,15 @@ const buildSupabaseUser = (supabaseUser) => {
     return null
   }, [setUser])
 
-  // ─── Deterministic Auth Initialization ────────────────────────────
+  // ─── Deterministic Auth Initialization (StrictMode-safe) ──────────
   useEffect(() => {
-    if (initRef.current) return
-    initRef.current = true
+    let cancelled = false
+    const currentVersion = ++requestVersionRef.current
 
-    let mounted = true
-
-    // Safety timeout — never stay loading forever
+    // Safety timeout — only clears loading if initialization hangs
     const safetyTimeout = setTimeout(() => {
-      if (mounted) setLoading(false)
-    }, 2500)
+      if (!cancelled && mountedRef.current) setLoading(false)
+    }, 5000)
 
     const initializeAuth = async () => {
       try {
@@ -153,7 +159,7 @@ const buildSupabaseUser = (supabaseUser) => {
         if (nativeToken) {
           try {
             const { data } = await api.get('/api/users/me/')
-            if (data && mounted) {
+            if (data && !cancelled && requestVersionRef.current === currentVersion) {
               setUser(data)
               setBackendStatus('online')
               setLoading(false)
@@ -161,31 +167,31 @@ const buildSupabaseUser = (supabaseUser) => {
               return
             }
           } catch (err) {
+            if (cancelled) return
             const errorType = classifyError(err)
 
             if (isTransientError(errorType)) {
               console.warn('[AUTH] Backend unavailable during init, preserving session')
               setBackendStatus('offline')
-              if (mounted) {
-                setLoading(false)
-                clearTimeout(safetyTimeout)
-              }
+              setLoading(false)
+              clearTimeout(safetyTimeout)
               return
             }
 
             if (errorType === ErrorType.AUTH_ERROR) {
               console.warn('[AUTH] Native token rejected (401), clearing')
               localStorage.removeItem('vibehub_token')
-              if (mounted) setUser(null)
+              setUser(null)
             }
           }
         }
 
         // 2. Check Supabase session
         const { data: { session: currentSession }, error } = await supabase.auth.getSession()
+        if (cancelled) return
         if (error) console.warn('[AUTH] getSession error:', error)
 
-        if (currentSession?.user && mounted) {
+        if (currentSession?.user && requestVersionRef.current === currentVersion) {
           setSession(currentSession)
           const localUser = buildSupabaseUser(currentSession.user)
           setUser((prev) => prev || localUser)
@@ -201,7 +207,7 @@ const buildSupabaseUser = (supabaseUser) => {
       } catch (error) {
         console.error('[AUTH] Error initializing auth:', error)
       } finally {
-        if (mounted) {
+        if (!cancelled) {
           clearTimeout(safetyTimeout)
           setLoading(false)
         }
@@ -210,8 +216,8 @@ const buildSupabaseUser = (supabaseUser) => {
 
     initializeAuth()
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, newSession) => {
-      if (!mounted) return
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (cancelled) return
 
       if (event === 'TOKEN_REFRESHED') {
         setSession(newSession)
@@ -234,7 +240,13 @@ const buildSupabaseUser = (supabaseUser) => {
 
       if (newSession?.user) {
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-          await fetchProfile(newSession.user.id, newSession.user)
+          // Defer async network call outside Supabase auth callback to avoid lock deadlocks
+          const sbUser = newSession.user
+          setTimeout(() => {
+            if (!cancelled) {
+              fetchProfile(sbUser.id, sbUser)
+            }
+          }, 0)
         }
       } else if (!localStorage.getItem('vibehub_token')) {
         setUser(null)
@@ -243,7 +255,7 @@ const buildSupabaseUser = (supabaseUser) => {
     })
 
     return () => {
-      mounted = false
+      cancelled = true
       clearTimeout(safetyTimeout)
       subscription?.unsubscribe?.()
     }

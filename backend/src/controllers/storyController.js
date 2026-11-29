@@ -3,7 +3,7 @@ import StoryViewer from '../models/StoryViewer.js';
 import Follow from '../models/Follow.js';
 import User from '../models/User.js';
 import { formatStory, formatUser, populateUserCounts } from '../utils/formatters.js';
-import { uploadMedia } from '../services/storageService.js';
+import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
 
 export const getStories = async (req, res, next) => {
   try {
@@ -92,6 +92,8 @@ export const createStory = async (req, res, next) => {
       } else {
         media_type = 'image';
       }
+    } else if (media) {
+      media = sanitizeMediaUrl(media);
     }
 
     if (!media) {
@@ -197,6 +199,7 @@ export const deleteStory = async (req, res, next) => {
 
     await StoryViewer.deleteMany({ story: story._id });
     await Story.findByIdAndDelete(story._id);
+    deleteMediaFile(story.media);
 
     return res.status(200).json({ success: true, message: 'Story deleted successfully.' });
   } catch (error) {

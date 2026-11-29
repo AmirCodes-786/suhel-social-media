@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react'
-import Sidebar from '../components/Sidebar'
 import CreatePostModal from '../components/CreatePostModal'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
@@ -184,9 +183,6 @@ const Settings = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex font-outfit text-slate-800 dark:text-slate-100 transition-colors duration-200">
-      {/* Sidebar Navigation */}
-      <Sidebar onCreateClick={() => setIsCreateOpen(true)} />
-
       {/* Main Settings Container */}
       <main className="flex-1 md:ml-64 p-4 md:p-10 max-w-5xl mx-auto w-full pb-24 md:pb-12 text-left">
         {/* Header */}

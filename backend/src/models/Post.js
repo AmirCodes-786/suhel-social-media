@@ -37,8 +37,8 @@ const postSchema = new mongoose.Schema(
   }
 );
 
-postSchema.index({ createdAt: -1 });
-postSchema.index({ author: 1, createdAt: -1 });
+postSchema.index({ createdAt: -1, _id: -1 });
+postSchema.index({ author: 1, createdAt: -1, _id: -1 });
 
 postSchema.virtual('id').get(function () {
   return this._id.toString();

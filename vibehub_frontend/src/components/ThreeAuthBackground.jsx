@@ -19,7 +19,19 @@ const ThreeAuthBackground = ({
     const container = canvasRef.current
     if (!container) return
 
-    let animationFrameId
+    // Skip heavy WebGL setup on mobile/tablet where panel is hidden, or when reduced motion is preferred
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (prefersReducedMotion || window.innerWidth < 1024 || container.clientWidth === 0) {
+      return
+    }
+
+    const isLowEnd =
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+      (navigator.deviceMemory && navigator.deviceMemory <= 4)
+    const maxDpr = isLowEnd ? 1.25 : 2
+
+    let animationFrameId = null
+    let isPageVisible = document.visibilityState === 'visible'
     const width = container.clientWidth
     const height = container.clientHeight
 
@@ -32,12 +44,12 @@ const ThreeAuthBackground = ({
 
     // 3. Renderer with transparent background
     const renderer = new THREE.WebGLRenderer({ 
-      antialias: true, 
+      antialias: !isLowEnd, 
       alpha: true, 
-      powerPreference: 'high-performance' 
+      powerPreference: isLowEnd ? 'default' : 'high-performance' 
     })
     renderer.setSize(width, height)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr))
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.1
     container.appendChild(renderer.domElement)
@@ -53,8 +65,15 @@ const ThreeAuthBackground = ({
     const mainGroup = new THREE.Group()
     scene.add(mainGroup)
 
-    // 6. Central Hero: Fluid Brand-Indigo Torus Knot
-    const knotGeometry = new THREE.TorusKnotGeometry(1.2, 0.32, 140, 32, 2, 3)
+    // 6. Central Hero: Fluid Brand-Indigo Torus Knot (adaptive geometry detail)
+    const knotGeometry = new THREE.TorusKnotGeometry(
+      1.2,
+      0.32,
+      isLowEnd ? 84 : 140,
+      isLowEnd ? 20 : 32,
+      2,
+      3
+    )
     const knotMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x4f46e5,            // Brand Indigo
       emissive: 0x1e1b4b,
@@ -142,10 +161,14 @@ const ThreeAuthBackground = ({
     const resizeObserver = new ResizeObserver(handleResize)
     resizeObserver.observe(container)
 
-    // 12. Animation loop
+    // 12. Animation loop (pauses automatically when tab is hidden)
     const clock = new THREE.Clock()
 
     const animate = () => {
+      if (!isPageVisible) {
+        animationFrameId = null
+        return
+      }
       animationFrameId = requestAnimationFrame(animate)
       const elapsed = clock.getElapsedTime()
 
@@ -171,13 +194,26 @@ const ThreeAuthBackground = ({
       renderer.render(scene, camera)
     }
 
+    const handleVisibilityChange = () => {
+      isPageVisible = document.visibilityState === 'visible'
+      if (isPageVisible && !animationFrameId) {
+        clock.getDelta()
+        animate()
+      } else if (!isPageVisible && animationFrameId) {
+        cancelAnimationFrame(animationFrameId)
+        animationFrameId = null
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     animate()
 
     // 13. Cleanup
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('mousemove', handleMouseMove)
       resizeObserver.disconnect()
-      cancelAnimationFrame(animationFrameId)
+      if (animationFrameId) cancelAnimationFrame(animationFrameId)
 
       knotGeometry.dispose()
       knotMaterial.dispose()

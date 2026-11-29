@@ -183,7 +183,9 @@ api.interceptors.response.use(
     error.errorType = errorType
 
     // ── Controlled retry for idempotent GET requests on transient failures ──
+    // Never retry explicitly aborted/canceled requests
     if (
+      error.code !== 'ERR_CANCELED' &&
       originalRequest &&
       originalRequest.method === 'get' &&
       !originalRequest._retry &&
@@ -191,7 +193,8 @@ api.interceptors.response.use(
       (originalRequest._retryCount || 0) < 2
     ) {
       originalRequest._retryCount = (originalRequest._retryCount || 0) + 1
-      const backoffMs = originalRequest._retryCount * 2000 // 2s, 4s
+      const jitter = Math.floor(Math.random() * 400)
+      const backoffMs = originalRequest._retryCount * 1500 + jitter
       await new Promise((resolve) => setTimeout(resolve, backoffMs))
 
       if (import.meta.env.DEV) {

@@ -17,14 +17,18 @@ const MessageBubble = ({
 
   return (
     <div
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}
       className={`flex items-end gap-2.5 ${isMe ? 'justify-end' : 'justify-start'} group`}
     >
       {!isMe && (
         <img
           src={partnerAvatar}
           alt={partner?.username || 'Partner'}
+          width={28}
+          height={28}
           className="h-7 w-7 rounded-full border border-slate-100 dark:border-slate-800 object-cover shrink-0 mb-1"
           loading="lazy"
+          decoding="async"
         />
       )}
 

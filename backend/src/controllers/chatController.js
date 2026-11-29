@@ -3,7 +3,8 @@ import Message from '../models/Message.js';
 import User from '../models/User.js';
 import { formatConversation, formatMessage } from '../utils/formatters.js';
 import { createNotification } from '../services/notificationService.js';
-import { uploadMedia } from '../services/storageService.js';
+import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
+import { emitToUsers } from '../services/realtimeBus.js';
 
 export const getConversations = async (req, res, next) => {
   try {
@@ -113,14 +114,22 @@ export const createConversation = async (req, res, next) => {
       participants.push(currentUserId);
     }
 
-    // If 1-on-1, check if already exists to avoid duplicate
+    // If 1-on-1, compute deterministic participant_key to prevent duplicate conversations
+    let participantKey;
     if (participants.length === 2) {
-      const otherUserId = participants.find((p) => p !== currentUserId);
+      participantKey = [...participants].sort().join(':');
       const existing = await Conversation.findOne({
-        participants: { $all: [currentUserId, otherUserId], $size: 2 },
+        $or: [
+          { participant_key: participantKey },
+          { participants: { $all: participants, $size: 2 } },
+        ],
       }).populate({ path: 'participants', populate: { path: 'profile' } });
 
       if (existing) {
+        if (!existing.participant_key) {
+          existing.participant_key = participantKey;
+          existing.save().catch(() => {});
+        }
         const lastMessage = await Message.findOne({ conversation: existing._id })
           .sort({ createdAt: -1 })
           .populate({ path: 'sender', populate: { path: 'profile' } });
@@ -140,9 +149,25 @@ export const createConversation = async (req, res, next) => {
       }
     }
 
-    const conversation = await Conversation.create({
-      participants,
-    });
+    let conversation;
+    try {
+      conversation = await Conversation.create({
+        participants,
+        ...(participantKey ? { participant_key: participantKey } : {}),
+      });
+    } catch (createErr) {
+      // Handle concurrent 1-on-1 creation race cleanly
+      if (createErr?.code === 11000 && participantKey) {
+        const raced = await Conversation.findOne({ participant_key: participantKey }).populate({
+          path: 'participants',
+          populate: { path: 'profile' },
+        });
+        if (raced) {
+          return res.json(formatConversation(raced, currentUserId));
+        }
+      }
+      throw createErr;
+    }
 
     await conversation.populate({ path: 'participants', populate: { path: 'profile' } });
     return res.status(201).json(formatConversation(conversation, currentUserId));
@@ -253,6 +278,8 @@ export const sendMessage = async (req, res, next) => {
       if (req.file.mimetype.startsWith('image/')) {
         media_type = 'image';
       }
+    } else if (media) {
+      media = sanitizeMediaUrl(media);
     }
 
     const message = await Message.create({
@@ -280,7 +307,15 @@ export const sendMessage = async (req, res, next) => {
       }
     });
 
-    return res.status(201).json(formatMessage(message, currentUserId));
+    const formattedMsg = formatMessage(message, currentUserId);
+
+    // Emit realtime message event to all participants
+    emitToUsers(conversation.participants, 'message:new', {
+      conversationId: conversation._id.toString(),
+      message: formattedMsg,
+    });
+
+    return res.status(201).json(formattedMsg);
   } catch (error) {
     next(error);
   }
@@ -332,7 +367,17 @@ export const deleteMessage = async (req, res, next) => {
       return res.status(403).json({ detail: 'You can only delete your own messages.' });
     }
 
+    const conversation = await Conversation.findById(message.conversation).select('participants');
     await Message.deleteOne({ _id: message._id });
+    deleteMediaFile(message.media);
+
+    if (conversation?.participants) {
+      emitToUsers(conversation.participants, 'message:deleted', {
+        conversationId: message.conversation.toString(),
+        messageId: message._id.toString(),
+      });
+    }
+
     return res.status(204).send();
   } catch (error) {
     next(error);

@@ -15,6 +15,7 @@ import postRoutes from './routes/postRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import storyRoutes from './routes/storyRoutes.js';
+import realtimeRoutes from './routes/realtimeRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,7 +31,7 @@ app.use(corsMiddleware);
 app.use(compression({
   threshold: 1024, // Compress responses larger than 1KB
   filter: (req, res) => {
-    if (req.headers['x-no-compression']) return false;
+    if (req.headers['x-no-compression'] || req.path.startsWith('/api/realtime/stream')) return false;
     return compression.filter(req, res);
   },
 }));
@@ -42,8 +43,16 @@ if (!config.isProduction && process.env.NODE_ENV !== 'test') {
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Static file serving for local uploads
-app.use('/uploads', express.static(config.uploadDir));
+// Static file serving for local uploads with strict content headers
+app.use(
+  '/uploads',
+  express.static(config.uploadDir, {
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'");
+    },
+  })
+);
 
 // Health Check endpoint — HTTP 503 when database is unavailable
 app.get('/health', (req, res) => {
@@ -85,6 +94,7 @@ app.use('/api/posts', postRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/stories', storyRoutes);
+app.use('/api/realtime', realtimeRoutes);
 
 // Error Handling
 app.use(notFound);

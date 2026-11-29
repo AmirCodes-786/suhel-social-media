@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import Sidebar from '../components/Sidebar'
 import CreatePostModal from '../components/CreatePostModal'
 import { 
   Bell, 
@@ -179,10 +178,6 @@ const Notifications = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex pt-16 md:pl-64">
-        
-        {/* Left Sidebar navigation */}
-        <Sidebar onCreateClick={() => setIsCreateOpen(true)} />
-
         {/* Main Content */}
         <main className="flex-1 max-w-xl mx-auto px-4 py-6 md:py-8 flex flex-col min-w-0">
           

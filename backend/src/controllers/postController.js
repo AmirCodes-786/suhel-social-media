@@ -6,7 +6,7 @@ import Follow from '../models/Follow.js';
 import User from '../models/User.js';
 import { formatPost, formatComment } from '../utils/formatters.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
-import { uploadMedia } from '../services/storageService.js';
+import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
 
 // Helper to enrich posts with likes_count, comments_count, is_liked, is_saved
 const enrichPosts = async (posts, currentUserId) => {
@@ -37,21 +37,37 @@ const enrichPosts = async (posts, currentUserId) => {
   });
 };
 
+// Compound cursor helper: supports "isoDate|objectId" or plain "isoDate"
+const applyCompoundCursor = (query, cursor) => {
+  if (!cursor || typeof cursor !== 'string') return;
+  const [datePart, idPart] = cursor.split('|');
+  const cursorDate = new Date(datePart);
+  if (isNaN(cursorDate.getTime())) return;
+
+  if (idPart) {
+    query.$or = [
+      { createdAt: { $lt: cursorDate } },
+      { createdAt: cursorDate, _id: { $lt: idPart } },
+    ];
+  } else {
+    query.createdAt = { $lt: cursorDate };
+  }
+};
+
+const formatCompoundCursor = (post) => {
+  if (!post || !post.createdAt) return null;
+  return `${post.createdAt.toISOString()}|${post._id.toString()}`;
+};
+
 export const getPosts = async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const query = {};
 
-    const cursor = req.query.before || req.query.cursor;
-    if (cursor) {
-      const cursorDate = new Date(cursor);
-      if (!isNaN(cursorDate.getTime())) {
-        query.createdAt = { $lt: cursorDate };
-      }
-    }
+    applyCompoundCursor(query, req.query.before || req.query.cursor);
 
     const posts = await Post.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit + 1)
       .populate({ path: 'author', populate: { path: 'profile' } });
 
@@ -60,7 +76,7 @@ export const getPosts = async (req, res, next) => {
     const enriched = await enrichPosts(paginatedPosts, req.userId);
 
     const nextCursor = paginatedPosts.length > 0
-      ? paginatedPosts[paginatedPosts.length - 1].createdAt?.toISOString()
+      ? formatCompoundCursor(paginatedPosts[paginatedPosts.length - 1])
       : null;
 
     res.setHeader('X-Has-More', String(hasMore));
@@ -86,6 +102,8 @@ export const createPost = async (req, res, next) => {
       } else if (req.file.mimetype.startsWith('video/')) {
         media_type = 'video';
       }
+    } else if (media) {
+      media = sanitizeMediaUrl(media);
     }
 
     const post = await Post.create({
@@ -119,16 +137,10 @@ export const getFollowingFeed = async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 15, 1), 50);
     const query = { author: { $in: authorIds } };
 
-    const cursor = req.query.before || req.query.cursor;
-    if (cursor) {
-      const cursorDate = new Date(cursor);
-      if (!isNaN(cursorDate.getTime())) {
-        query.createdAt = { $lt: cursorDate };
-      }
-    }
+    applyCompoundCursor(query, req.query.before || req.query.cursor);
 
     const posts = await Post.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit + 1)
       .populate({ path: 'author', populate: { path: 'profile' } });
 
@@ -137,7 +149,7 @@ export const getFollowingFeed = async (req, res, next) => {
     const enriched = await enrichPosts(paginatedPosts, currentUserId);
 
     const nextCursor = paginatedPosts.length > 0
-      ? paginatedPosts[paginatedPosts.length - 1].createdAt?.toISOString()
+      ? formatCompoundCursor(paginatedPosts[paginatedPosts.length - 1])
       : null;
 
     res.setHeader('X-Has-More', String(hasMore));
@@ -156,23 +168,33 @@ export const getTrendingFeed = async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const posts = await Post.find({ createdAt: { $gte: sevenDaysAgo } })
-      .limit(limit * 2)
+    const rankedIds = await Post.aggregate([
+      { $match: { createdAt: { $gte: sevenDaysAgo } } },
+      {
+        $addFields: {
+          score: {
+            $add: [{ $ifNull: ['$likes_count', 0] }, { $ifNull: ['$comments_count', 0] }],
+          },
+        },
+      },
+      { $sort: { score: -1, createdAt: -1 } },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]);
+
+    const idList = rankedIds.map((r) => r._id);
+    if (idList.length === 0) {
+      return res.json([]);
+    }
+
+    const posts = await Post.find({ _id: { $in: idList } })
       .populate({ path: 'author', populate: { path: 'profile' } });
 
+    const orderMap = new Map(idList.map((id, idx) => [id.toString(), idx]));
+    posts.sort((a, b) => (orderMap.get(a._id.toString()) ?? 0) - (orderMap.get(b._id.toString()) ?? 0));
+
     const enriched = await enrichPosts(posts, req.userId);
-
-    // Order by score: likes + comments, then -createdAt
-    enriched.sort((a, b) => {
-      const scoreA = a.likes_count + a.comments_count;
-      const scoreB = b.likes_count + b.comments_count;
-      if (scoreB !== scoreA) {
-        return scoreB - scoreA;
-      }
-      return new Date(b.created_at) - new Date(a.created_at);
-    });
-
-    return res.json(enriched.slice(0, limit));
+    return res.json(enriched);
   } catch (error) {
     next(error);
   }
@@ -277,6 +299,8 @@ export const deletePost = async (req, res, next) => {
       SavedPost.deleteMany({ post: post._id }),
     ]);
 
+    deleteMediaFile(post.media);
+
     return res.status(204).send();
   } catch (error) {
     next(error);
@@ -309,11 +333,18 @@ export const likePost = async (req, res, next) => {
       return res.json({ is_liked: false, likes_count: Math.max(0, updatedPost.likes_count) });
     }
 
-    await Like.create({
-      user: req.userId,
-      post: post._id,
-    });
-    
+    try {
+      await Like.create({
+        user: req.userId,
+        post: post._id,
+      });
+    } catch (likeErr) {
+      if (likeErr?.code === 11000) {
+        return res.json({ is_liked: true, likes_count: post.likes_count || 0 });
+      }
+      throw likeErr;
+    }
+
     const updatedPost = await Post.findByIdAndUpdate(post._id, { $inc: { likes_count: 1 } }, { new: true });
 
     if (post.author.toString() !== req.userId) {
