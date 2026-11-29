@@ -1,7 +1,8 @@
 import User from '../models/User.js';
 import Profile from '../models/Profile.js';
 import Follow from '../models/Follow.js';
-import { populateUserCounts, populateBatchUserCounts, formatUser } from '../utils/formatters.js';
+import { populateUserCounts, populateBatchUserCounts } from '../utils/formatters.js';
+import { resolveUserByIdentifier } from '../utils/userLookup.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
 import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
 import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
@@ -123,15 +124,10 @@ export const updateCurrentUser = async (req, res, next) => {
 
 export const getUserProfile = async (req, res, next) => {
   try {
-    const { username } = req.params;
-    if (!username || username === 'undefined' || username === 'null') {
-      return res.status(404).json({ detail: 'Not found.' });
-    }
-
-    let user = await User.findOne({ username: username.toLowerCase() }).populate('profile');
-    if (!user) {
-      user = await User.findById(username).populate('profile').catch(() => null);
-    }
+    const user = await resolveUserByIdentifier(req.params.username, {
+      currentUserId: req.userId,
+      populateProfile: true,
+    });
 
     if (!user) {
       return res.status(404).json({ detail: 'Not found.' });
@@ -147,12 +143,9 @@ export const getUserProfile = async (req, res, next) => {
 export const followUser = async (req, res, next) => {
   try {
     const { username } = req.params;
-    // Support both username and UUID id lookups
-    let targetUser = await User.findOne({ username: username.toLowerCase() });
-    if (!targetUser) {
-      // Try by _id (UUID)
-      targetUser = await User.findById(username).catch(() => null);
-    }
+    const targetUser = await resolveUserByIdentifier(username, {
+      currentUserId: req.userId,
+    });
 
     if (!targetUser) {
       return res.status(404).json({ detail: 'Not found.' });
@@ -219,8 +212,9 @@ export const followUser = async (req, res, next) => {
 
 export const getFollowers = async (req, res, next) => {
   try {
-    const { username } = req.params;
-    const user = await User.findOne({ username: username.toLowerCase() });
+    const user = await resolveUserByIdentifier(req.params.username, {
+      currentUserId: req.userId,
+    });
 
     if (!user) {
       return res.status(404).json({ detail: 'Not found.' });
@@ -248,8 +242,9 @@ export const getFollowers = async (req, res, next) => {
 
 export const getFollowing = async (req, res, next) => {
   try {
-    const { username } = req.params;
-    const user = await User.findOne({ username: username.toLowerCase() });
+    const user = await resolveUserByIdentifier(req.params.username, {
+      currentUserId: req.userId,
+    });
 
     if (!user) {
       return res.status(404).json({ detail: 'Not found.' });

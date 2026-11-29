@@ -108,4 +108,85 @@ describe('Users Endpoints', () => {
     expect(res.body.length).toBe(1);
     expect(res.body[0].username).toBe('bob');
   });
+
+  it('should resolve profile, posts, followers, and following consistently by username, user id, and me', async () => {
+    await request(app)
+      .post('/api/users/bob/follow/')
+      .set('Authorization', `Bearer ${tokenAlice}`);
+
+    await request(app)
+      .post('/api/posts/')
+      .set('Authorization', `Bearer ${tokenBob}`)
+      .send({ content: 'Hello from Bob' });
+
+    const [byIdProfile, byMeProfile, byIdPosts, byMePosts, byIdFollowers, byMeFollowing] =
+      await Promise.all([
+        request(app).get(`/api/users/${bob.id}/`).set('Authorization', `Bearer ${tokenAlice}`),
+        request(app).get('/api/users/me/').set('Authorization', `Bearer ${tokenBob}`),
+        request(app).get(`/api/posts/user/${bob.id}/`).set('Authorization', `Bearer ${tokenAlice}`),
+        request(app).get('/api/posts/user/me/').set('Authorization', `Bearer ${tokenBob}`),
+        request(app).get(`/api/users/${bob.id}/followers/`).set('Authorization', `Bearer ${tokenAlice}`),
+        request(app).get('/api/users/me/following/').set('Authorization', `Bearer ${tokenAlice}`),
+      ]);
+
+    expect(byIdProfile.status).toBe(200);
+    expect(byIdProfile.body.username).toBe('bob');
+    expect(byMeProfile.status).toBe(200);
+    expect(byMeProfile.body.id).toBe(bob.id);
+
+    expect(byIdPosts.status).toBe(200);
+    expect(byIdPosts.body.length).toBe(1);
+    expect(byIdPosts.body[0].content).toBe('Hello from Bob');
+
+    expect(byMePosts.status).toBe(200);
+    expect(byMePosts.body.length).toBe(1);
+
+    expect(byIdFollowers.status).toBe(200);
+    expect(byIdFollowers.body[0].username).toBe('alice');
+
+    expect(byMeFollowing.status).toBe(200);
+    expect(byMeFollowing.body[0].username).toBe('bob');
+  });
+
+  it('should handle username changes cleanly across /me, new username, and user id', async () => {
+    await request(app)
+      .post('/api/posts/')
+      .set('Authorization', `Bearer ${tokenAlice}`)
+      .send({ content: 'Post before rename' });
+
+    const updateRes = await request(app)
+      .patch('/api/users/me/')
+      .set('Authorization', `Bearer ${tokenAlice}`)
+      .send({ username: 'alice_renamed' });
+
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.username).toBe('alice_renamed');
+
+    const [oldRes, newRes, idRes, postsByIdRes] = await Promise.all([
+      request(app).get('/api/users/alice/').set('Authorization', `Bearer ${tokenBob}`),
+      request(app).get('/api/users/alice_renamed/').set('Authorization', `Bearer ${tokenBob}`),
+      request(app).get(`/api/users/${alice.id}/`).set('Authorization', `Bearer ${tokenBob}`),
+      request(app).get(`/api/posts/user/${alice.id}/`).set('Authorization', `Bearer ${tokenBob}`),
+    ]);
+
+    expect(oldRes.status).toBe(404);
+    expect(newRes.status).toBe(200);
+    expect(newRes.body.id).toBe(alice.id);
+    expect(idRes.status).toBe(200);
+    expect(idRes.body.username).toBe('alice_renamed');
+    expect(postsByIdRes.status).toBe(200);
+    expect(postsByIdRes.body.length).toBe(1);
+  });
+
+  it('should return 404 for undefined, null, or nonexistent identifiers', async () => {
+    const [undefRes, nullRes, missingPostsRes] = await Promise.all([
+      request(app).get('/api/users/undefined/').set('Authorization', `Bearer ${tokenAlice}`),
+      request(app).get('/api/users/null/').set('Authorization', `Bearer ${tokenAlice}`),
+      request(app).get('/api/posts/user/nonexistent_user_xyz/').set('Authorization', `Bearer ${tokenAlice}`),
+    ]);
+
+    expect(undefRes.status).toBe(404);
+    expect(nullRes.status).toBe(404);
+    expect(missingPostsRes.status).toBe(404);
+  });
 });

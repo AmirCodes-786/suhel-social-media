@@ -32,7 +32,7 @@ const Profile = () => {
   const { username } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, isIdentityVerified, backendStatus, refreshUser } = useAuth()
   
   const [activeTab, setActiveTab] = useState('posts') // 'posts' or 'saved'
   const [isEditOpen, setIsEditOpen] = useState(false)
@@ -41,21 +41,24 @@ const Profile = () => {
   const [followModal, setFollowModal] = useState({ isOpen: false, type: 'followers' })
   const [viewerMedia, setViewerMedia] = useState(null)
 
-  // Stable identifiers
+  // Stable identifiers — only treat backend-verified identity as canonical
   const currentUserId = currentUser?.id || currentUser?._id
   const isOwnProfile = 
     !username || 
     username === 'undefined' || 
+    username === 'null' ||
     username === 'me' || 
-    currentUser?.username?.toLowerCase() === username?.toLowerCase() || 
-    currentUserId === username
+    (isIdentityVerified && (
+      currentUser?.username?.toLowerCase() === username?.toLowerCase() || 
+      String(currentUserId) === String(username)
+    ))
 
-  const targetUsername = isOwnProfile 
-    ? (currentUser?.username || currentUserId) 
-    : username
+  const profileQueryKey = isOwnProfile
+    ? ['profile', 'me', currentUserId]
+    : ['profile', username, currentUserId]
 
   // 1. Profile Details Query
-  // When viewing own profile, immediately use currentUser as placeholder/initial data for 0s wait
+  // Own profile resolves via /api/users/me/ and uses verified currentUser as instant placeholderData
   const {
     data: profileUser,
     isPending: isProfilePending,
@@ -64,18 +67,31 @@ const Profile = () => {
     error: profileError,
     refetch: refetchProfile,
   } = useQuery({
-    queryKey: ['profile', targetUsername, currentUserId],
+    queryKey: profileQueryKey,
     queryFn: async () => {
-      const data = await profilesService.getProfile(targetUsername, currentUserId)
+      const data = isOwnProfile
+        ? await profilesService.getMyProfile()
+        : await profilesService.getProfile(username, currentUserId)
       if (!data) throw new Error('User profile not found.')
       return data
     },
-    enabled: Boolean(targetUsername && currentUserId),
+    enabled: Boolean(
+      currentUserId &&
+      isIdentityVerified &&
+      (isOwnProfile || (username && username !== 'undefined' && username !== 'null'))
+    ),
     staleTime: 60 * 1000,
-    placeholderData: isOwnProfile && currentUser ? currentUser : undefined,
+    placeholderData: isOwnProfile && isIdentityVerified && currentUser ? currentUser : undefined,
   })
 
-  // 2. Profile User Posts Query
+  const postsIdentifier = isOwnProfile
+    ? (profileUser?.id || (isIdentityVerified ? currentUserId : null))
+    : profileUser?.id
+  const postsQueryKey = isOwnProfile
+    ? ['profile-posts', currentUserId, currentUserId]
+    : ['profile-posts', postsIdentifier || username, currentUserId]
+
+  // 2. Profile User Posts Query (uses verified backend identifier)
   const {
     data: posts = [],
     isPending: isPostsPending,
@@ -84,9 +100,9 @@ const Profile = () => {
     error: postsError,
     refetch: refetchPosts,
   } = useQuery({
-    queryKey: ['profile-posts', targetUsername, currentUserId],
-    queryFn: () => postsService.getUserPosts(targetUsername, currentUserId),
-    enabled: Boolean(targetUsername && currentUserId),
+    queryKey: postsQueryKey,
+    queryFn: () => postsService.getUserPosts(postsIdentifier, currentUserId),
+    enabled: Boolean(currentUserId && isIdentityVerified && postsIdentifier),
     staleTime: 60 * 1000,
   })
 
@@ -100,27 +116,27 @@ const Profile = () => {
   } = useQuery({
     queryKey: ['saved-posts', currentUserId],
     queryFn: () => postsService.getSavedPosts(currentUserId),
-    enabled: Boolean(isOwnProfile && currentUserId && activeTab === 'saved'),
+    enabled: Boolean(isOwnProfile && isIdentityVerified && currentUserId && activeTab === 'saved'),
     staleTime: 60 * 1000,
   })
 
   const handleDeletePost = useCallback((postId) => {
     const filter = (list) => (Array.isArray(list) ? list.filter((p) => p.id !== postId) : list)
-    queryClient.setQueryData(['profile-posts', targetUsername, currentUserId], filter)
+    queryClient.setQueryData(postsQueryKey, filter)
     queryClient.setQueryData(['saved-posts', currentUserId], filter)
     cacheHelpers.removeFeedPost(currentUserId, postId)
-  }, [queryClient, targetUsername, currentUserId])
+  }, [queryClient, postsQueryKey, currentUserId])
 
   const handleFollowToggle = async () => {
     if (!currentUserId || !profileUser) return
-    const prevProfile = queryClient.getQueryData(['profile', targetUsername, currentUserId])
+    const prevProfile = queryClient.getQueryData(profileQueryKey)
     const wasFollowing = Boolean(profileUser.is_following)
     const nextFollowing = !wasFollowing
     const prevCount = profileUser.followers_count || 0
     const nextCount = nextFollowing ? prevCount + 1 : Math.max(0, prevCount - 1)
 
     // Optimistic update (0ms feedback)
-    queryClient.setQueryData(['profile', targetUsername, currentUserId], (old) =>
+    queryClient.setQueryData(profileQueryKey, (old) =>
       old
         ? {
             ...old,
@@ -133,7 +149,7 @@ const Profile = () => {
     try {
       const res = await followsService.toggleFollow(currentUserId, profileUser.id)
       const serverFollowing = res?.is_following ?? nextFollowing
-      queryClient.setQueryData(['profile', targetUsername, currentUserId], (old) =>
+      queryClient.setQueryData(profileQueryKey, (old) =>
         old
           ? {
               ...old,
@@ -149,7 +165,7 @@ const Profile = () => {
       console.error('Error toggling follow:', error)
       // Rollback on failure
       if (prevProfile) {
-        queryClient.setQueryData(['profile', targetUsername, currentUserId], prevProfile)
+        queryClient.setQueryData(profileQueryKey, prevProfile)
       }
     }
   }
@@ -162,10 +178,25 @@ const Profile = () => {
 
   const handleProfileUpdated = (updatedUser) => {
     if (updatedUser) {
-      queryClient.setQueryData(['profile', targetUsername, currentUserId], updatedUser)
+      queryClient.setQueryData(['profile', 'me', currentUserId], updatedUser)
+      if (updatedUser.username) {
+        queryClient.setQueryData(['profile', updatedUser.username, currentUserId], updatedUser)
+      }
     }
-    queryClient.invalidateQueries({ queryKey: ['profile', targetUsername] })
+    if (username && username !== 'me') {
+      queryClient.invalidateQueries({ queryKey: ['profile', username] })
+    }
+    queryClient.invalidateQueries({ queryKey: ['profile', 'me'] })
     cacheHelpers.invalidateFeed(currentUserId)
+
+    if (
+      username &&
+      username !== 'me' &&
+      updatedUser?.username &&
+      username.toLowerCase() !== updatedUser.username.toLowerCase()
+    ) {
+      navigate(`/profile/${updatedUser.username}`, { replace: true })
+    }
   }
 
   const handleLikeUpdate = (postId, isLiked, likesCount) => {
@@ -173,13 +204,13 @@ const Profile = () => {
       if (!Array.isArray(list)) return list
       return list.map((p) => (p.id === postId ? { ...p, is_liked: isLiked, likes_count: likesCount } : p))
     }
-    queryClient.setQueryData(['profile-posts', targetUsername, currentUserId], updater)
+    queryClient.setQueryData(postsQueryKey, updater)
     queryClient.setQueryData(['saved-posts', currentUserId], updater)
     cacheHelpers.updateFeedPost(currentUserId, postId, (p) => ({ ...p, is_liked: isLiked, likes_count: likesCount }))
   }
 
   const handleSaveUpdate = (postId, isSaved) => {
-    queryClient.setQueryData(['profile-posts', targetUsername, currentUserId], (list) => {
+    queryClient.setQueryData(postsQueryKey, (list) => {
       if (!Array.isArray(list)) return list
       return list.map((p) => (p.id === postId ? { ...p, is_saved: isSaved } : p))
     })
@@ -197,7 +228,7 @@ const Profile = () => {
 
   const handlePostCreated = (newPost, type) => {
     if (type === 'post' && isOwnProfile) {
-      queryClient.setQueryData(['profile-posts', targetUsername, currentUserId], (old) => {
+      queryClient.setQueryData(postsQueryKey, (old) => {
         if (!Array.isArray(old)) return [newPost]
         return [newPost, ...old]
       })
@@ -212,9 +243,14 @@ const Profile = () => {
     }
   }
 
-  // Determine loading / skeleton conditions
-  const showProfileSkeleton = isProfilePending && !profileUser
-  const showPostsSkeleton = isPostsPending && posts.length === 0
+  // Determine loading / skeleton / error conditions
+  const isWaitingForIdentitySync =
+    !isIdentityVerified && backendStatus !== 'offline' && backendStatus !== 'auth-error'
+  const isOfflineSyncPending = !isIdentityVerified && backendStatus === 'offline'
+  const showProfileSkeleton = (isProfilePending && !profileUser && !isOfflineSyncPending) || isWaitingForIdentitySync
+  const isGenuineNotFound = !isOfflineSyncPending && profileError?.response?.status === 404
+  const showProfileErrorState = isOfflineSyncPending || (isProfileError && !profileUser)
+  const showPostsSkeleton = (isPostsPending && posts.length === 0) || isWaitingForIdentitySync
   const showSavedSkeleton = isSavedPending && savedPosts.length === 0
 
   return (
@@ -258,7 +294,7 @@ const Profile = () => {
             <Plus className="h-5 w-5" />
           </button>
           
-          <Link to={`/profile/${currentUser?.username}`}>
+          <Link to="/profile/me">
             <img
               src={currentUser?.profile?.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
               alt={currentUser?.username}
@@ -289,21 +325,23 @@ const Profile = () => {
                 </div>
               </div>
             </div>
-          ) : isProfileError && !profileUser ? (
-            /* ERROR STATE */
+          ) : showProfileErrorState ? (
+            /* ERROR / TEMPORARILY UNAVAILABLE STATE */
             <div className="text-center py-20 bg-white dark:bg-slate-900 border border-rose-100 dark:border-rose-950/40 rounded-2xl p-8 shadow-sm">
               <div className="h-12 w-12 rounded-full bg-rose-50 dark:bg-rose-950/50 flex items-center justify-center mx-auto mb-3 text-rose-500">
                 <AlertCircle className="h-6 w-6" />
               </div>
               <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Profile Not Found
+                {isGenuineNotFound ? 'Profile Not Found' : 'Backend Temporarily Unavailable'}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto mb-5">
-                {profileError?.message || "We couldn't load this user profile. Please check the username or try again."}
+                {isGenuineNotFound
+                  ? (profileError?.message || "We couldn't find a user with that username.")
+                  : 'We are syncing your profile with the server. Please try again in a moment.'}
               </p>
               <div className="flex items-center justify-center gap-3">
                 <button
-                  onClick={() => refetchProfile()}
+                  onClick={() => (isOfflineSyncPending ? refreshUser() : refetchProfile())}
                   className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all cursor-pointer"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -662,7 +700,7 @@ const Profile = () => {
         isOpen={followModal.isOpen}
         onClose={() => setFollowModal({ ...followModal, isOpen: false })}
         type={followModal.type}
-        username={profileUser?.username || targetUsername}
+        username={profileUser?.id || profileUser?.username || (isOwnProfile ? 'me' : username)}
       />
 
       {/* Lightbox Media Viewer Modal for Profile and Cover Pictures */}

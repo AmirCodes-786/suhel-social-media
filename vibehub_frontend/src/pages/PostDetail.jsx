@@ -109,7 +109,7 @@ const PostDetail = () => {
             <Plus className="h-5 w-5" />
           </button>
           
-          <Link to={`/profile/${user?.username}`}>
+          <Link to="/profile/me">
             <img
               src={user?.profile?.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
               alt={user?.username}

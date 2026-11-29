@@ -12,9 +12,12 @@ export const queryClient = new QueryClient({
       // Do NOT refetch when returning to the tab — prevents skeleton flash
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
-      // Retry once for transient failures, never for permanent authorization errors.
-      retry: (failureCount, error) =>
-        failureCount < 1 && ![401, 403].includes(error?.response?.status),
+      // Retry once for transient failures, never for permanent client/auth/not-found errors.
+      retry: (failureCount, error) => {
+        const status = error?.response?.status
+        if ([400, 401, 403, 404].includes(status)) return false
+        return failureCount < 1
+      },
     },
   },
 })

@@ -41,10 +41,10 @@ export const postsService = {
     }
   },
 
-  // Fetch posts by a specific user (by username)
+  // Fetch posts by a specific user (by username, user ID, or 'me')
   getUserPosts: async (username, currentUserId) => {
     try {
-      const { data } = await api.get(`/api/posts/user/${username}/`);
+      const { data } = await api.get(`/api/posts/user/${encodeURIComponent(username)}/`);
       return data || [];
     } catch (err) {
       console.error('Error fetching user posts:', err);
@@ -177,10 +177,25 @@ export const commentsService = {
 // ----------------------------------------------------
 
 export const profilesService = {
-  // Get single profile by username
+  // Get canonical profile for the authenticated user
+  getMyProfile: async () => {
+    try {
+      const { data } = await api.get('/api/users/me/');
+      return data || null;
+    } catch (err) {
+      console.error('Error getting current user profile:', err);
+      throw err;
+    }
+  },
+
+  // Get single profile by username, user ID, or 'me'
   getProfile: async (username, currentUserId) => {
     try {
-      const { data } = await api.get(`/api/users/${username}/`);
+      if (username === 'me') {
+        const { data } = await api.get('/api/users/me/');
+        return data || null;
+      }
+      const { data } = await api.get(`/api/users/${encodeURIComponent(username)}/`);
       return data || null;
     } catch (err) {
       console.error('Error getting profile:', err);

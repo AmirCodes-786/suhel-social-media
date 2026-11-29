@@ -26,16 +26,35 @@ const hasAnyAuthMaterial = () => {
   )
 }
 
+const isSameAccount = (candidateUser, supabaseUser) => {
+  if (!candidateUser || !supabaseUser) return false
+  const candidateId = candidateUser._id || candidateUser.id
+  const candidateSupabaseId = candidateUser.supabase_id
+  if (candidateId && String(candidateId) === String(supabaseUser.id)) return true
+  if (candidateSupabaseId && String(candidateSupabaseId) === String(supabaseUser.id)) return true
+  const candidateEmail = candidateUser.email?.toLowerCase()
+  const sbEmail = supabaseUser.email?.toLowerCase()
+  return Boolean(candidateEmail && sbEmail && candidateEmail === sbEmail)
+}
+
+const isVerifiedUser = (candidateUser) => Boolean(candidateUser && !candidateUser._isSupabaseFallback)
+
 // ─── Provider ───────────────────────────────────────────────────────
 
 export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null)
 
-  // Hydrate cached user immediately on mount — no loading flash
+  // Hydrate cached verified backend user immediately on mount — never treat Supabase fallback as verified cache
   const [user, setInternalUser] = useState(() => {
     try {
       const cached = localStorage.getItem('vibehub_cached_user')
-      return cached ? JSON.parse(cached) : null
+      if (!cached) return null
+      const parsed = JSON.parse(cached)
+      if (!parsed || parsed._isSupabaseFallback) {
+        localStorage.removeItem('vibehub_cached_user')
+        return null
+      }
+      return parsed
     } catch {
       return null
     }
@@ -43,14 +62,43 @@ export const AuthProvider = ({ children }) => {
   const userRef = useRef(user)
   const profileRequestsRef = useRef(new Map())
   const authFlowRef = useRef(null)
+  const accountGenerationRef = useRef(0)
 
   const setUser = useCallback((newUser) => {
-    const resolvedUser = typeof newUser === 'function' ? newUser(userRef.current) : newUser
+    const prevUser = userRef.current
+    const resolvedUser = typeof newUser === 'function' ? newUser(prevUser) : newUser
+
+    // Never overwrite a valid verified backend profile with temporary Supabase metadata for the same account
+    if (resolvedUser?._isSupabaseFallback && isVerifiedUser(prevUser)) {
+      const sameById =
+        (prevUser._id || prevUser.id) &&
+        (resolvedUser._id || resolvedUser.id) &&
+        String(prevUser._id || prevUser.id) === String(resolvedUser._id || resolvedUser.id)
+      const sameByEmail =
+        prevUser.email &&
+        resolvedUser.email &&
+        prevUser.email.toLowerCase() === resolvedUser.email.toLowerCase()
+      if (sameById || sameByEmail) {
+        return
+      }
+    }
+
     userRef.current = resolvedUser
     setInternalUser(resolvedUser)
-    if (resolvedUser) {
+
+    if (resolvedUser && !resolvedUser._isSupabaseFallback) {
       localStorage.setItem('vibehub_cached_user', JSON.stringify(resolvedUser))
-    } else {
+      if (
+        prevUser &&
+        !prevUser._isSupabaseFallback &&
+        prevUser.username &&
+        resolvedUser.username &&
+        prevUser.username !== resolvedUser.username
+      ) {
+        cacheHelpers.invalidateProfile(prevUser.username)
+        cacheHelpers.invalidateProfilePosts(prevUser.username)
+      }
+    } else if (!resolvedUser) {
       localStorage.removeItem('vibehub_cached_user')
     }
   }, [])
@@ -109,11 +157,16 @@ const buildSupabaseUser = (supabaseUser) => {
     const pendingRequest = profileRequestsRef.current.get(requestKey)
     if (pendingRequest) return pendingRequest
 
+    const requestGen = accountGenerationRef.current
     const request = (async () => {
       if (supabaseUser) {
-        const fallback = buildSupabaseUser(supabaseUser)
-        const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
-        if (activeId !== requestKey) setUser(fallback)
+        const current = userRef.current
+        const keepVerifiedCache = isVerifiedUser(current) && isSameAccount(current, supabaseUser)
+        if (!keepVerifiedCache) {
+          const fallback = buildSupabaseUser(supabaseUser)
+          const activeId = current && String(current._id || current.id)
+          if (activeId !== requestKey) setUser(fallback)
+        }
       }
 
       try {
@@ -121,8 +174,10 @@ const buildSupabaseUser = (supabaseUser) => {
           setBackendStatus('connecting')
         }
         const { data } = await api.get('/api/users/me/')
-        const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
-        if (activeId !== requestKey) return null
+        if (!mountedRef.current || accountGenerationRef.current !== requestGen) return null
+        if (supabaseUser && userRef.current && !isSameAccount(userRef.current, supabaseUser)) {
+          return null
+        }
         if (data) {
           if (data.token) {
             localStorage.setItem('vibehub_token', data.token)
@@ -132,8 +187,10 @@ const buildSupabaseUser = (supabaseUser) => {
           return data
         }
       } catch (err) {
-        const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
-        if (activeId !== requestKey) return null
+        if (!mountedRef.current || accountGenerationRef.current !== requestGen) return null
+        if (supabaseUser && userRef.current && !isSameAccount(userRef.current, supabaseUser)) {
+          return null
+        }
         const errorType = classifyError(err)
 
         if (isTransientError(errorType)) {
@@ -144,7 +201,7 @@ const buildSupabaseUser = (supabaseUser) => {
             if (!userRef.current) setUser(fallback)
             return userRef.current || fallback
           }
-          return null
+          return userRef.current
         }
 
         if (errorType === ErrorType.AUTH_ERROR || errorType === ErrorType.FORBIDDEN) {
@@ -192,13 +249,49 @@ const buildSupabaseUser = (supabaseUser) => {
     }
   }, [])
 
-  // If user is a Supabase fallback (e.g. backend was waking up), sync real MongoDB user once auth recovers
+  // Bounded automatic profile synchronization recovery after temporary backend timeouts
   useEffect(() => {
     if (!user?._isSupabaseFallback) return
-    return onAuthRecovered(() => {
-      refreshUser()
+
+    let cancelled = false
+    let attempt = 0
+    let timerId = null
+    const backoffDelays = [2000, 4000, 8000, 15000]
+
+    const attemptSync = async () => {
+      if (cancelled || !userRef.current?._isSupabaseFallback) return
+      const synced = await refreshUser()
+      if (cancelled || synced || !userRef.current?._isSupabaseFallback) return
+      if (attempt < backoffDelays.length) {
+        const delay = backoffDelays[attempt++]
+        timerId = setTimeout(attemptSync, delay)
+      }
+    }
+
+    const handleOnline = () => {
+      if (!cancelled && userRef.current?._isSupabaseFallback) {
+        attempt = 0
+        clearTimeout(timerId)
+        void attemptSync()
+      }
+    }
+
+    const unsubAuthRecovered = onAuthRecovered(() => {
+      if (!cancelled) void refreshUser()
     })
-  }, [user?._isSupabaseFallback])
+
+    if (backendStatus === 'offline') {
+      timerId = setTimeout(attemptSync, backoffDelays[attempt++])
+    }
+
+    window.addEventListener('online', handleOnline)
+    return () => {
+      cancelled = true
+      clearTimeout(timerId)
+      unsubAuthRecovered()
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [user?._isSupabaseFallback, backendStatus])
 
   // ─── Deterministic Auth Initialization (StrictMode-safe) ──────────
   useEffect(() => {
@@ -256,9 +349,17 @@ const buildSupabaseUser = (supabaseUser) => {
 
         if (currentSession?.user && requestVersionRef.current === currentVersion) {
           setSession(currentSession)
-          const localUser = buildSupabaseUser(currentSession.user)
-          const activeId = userRef.current && String(userRef.current._id || userRef.current.id)
-          if (activeId !== String(currentSession.user.id)) setUser(localUser)
+          const current = userRef.current
+          if (!isVerifiedUser(current) || !isSameAccount(current, currentSession.user)) {
+            if (current && !isSameAccount(current, currentSession.user)) {
+              accountGenerationRef.current += 1
+              profileRequestsRef.current.clear()
+              cacheHelpers.clearUserCache()
+            }
+            const localUser = buildSupabaseUser(currentSession.user)
+            const activeId = current && String(current._id || current.id)
+            if (activeId !== String(currentSession.user.id)) setUser(localUser)
+          }
           await fetchProfile(currentSession.user.id, currentSession.user)
           if (cancelled || requestVersionRef.current !== currentVersion) return
           setLoading(false)
@@ -303,6 +404,8 @@ const buildSupabaseUser = (supabaseUser) => {
 
       invalidateTokenCache()
       if (event === 'SIGNED_OUT') {
+        accountGenerationRef.current += 1
+        profileRequestsRef.current.clear()
         setSession(null)
         if (!localStorage.getItem('vibehub_token')) {
           setUser(null)
@@ -349,6 +452,8 @@ const buildSupabaseUser = (supabaseUser) => {
         }
 
         if (activeId) {
+          accountGenerationRef.current += 1
+          profileRequestsRef.current.clear()
           localStorage.removeItem('vibehub_token')
           cacheHelpers.clearUserCache()
         }
@@ -423,6 +528,13 @@ const buildSupabaseUser = (supabaseUser) => {
       })
       if (data?.token && data?.user) {
         await clearSupabaseSessionForDifferentAccount(data.user.email)
+        const prevId = userRef.current && String(userRef.current._id || userRef.current.id)
+        const nextId = String(data.user.id || data.user._id)
+        if (prevId && prevId !== nextId) {
+          accountGenerationRef.current += 1
+          profileRequestsRef.current.clear()
+          cacheHelpers.clearUserCache()
+        }
         localStorage.setItem('vibehub_token', data.token)
         invalidateTokenCache()
         setUser(data.user)
@@ -481,6 +593,13 @@ const buildSupabaseUser = (supabaseUser) => {
       })
       if (data?.token && data?.user) {
         await clearSupabaseSessionForDifferentAccount(data.user.email)
+        const prevId = userRef.current && String(userRef.current._id || userRef.current.id)
+        const nextId = String(data.user.id || data.user._id)
+        if (prevId && prevId !== nextId) {
+          accountGenerationRef.current += 1
+          profileRequestsRef.current.clear()
+          cacheHelpers.clearUserCache()
+        }
         localStorage.setItem('vibehub_token', data.token)
         invalidateTokenCache()
         setUser(data.user)
@@ -597,6 +716,8 @@ const buildSupabaseUser = (supabaseUser) => {
 
   // ─── Logout ───────────────────────────────────────────────────────
   const logout = async () => {
+    accountGenerationRef.current += 1
+    profileRequestsRef.current.clear()
     localStorage.removeItem('vibehub_token')
     localStorage.removeItem('vibehub_cached_user')
     invalidateTokenCache()
@@ -614,11 +735,13 @@ const buildSupabaseUser = (supabaseUser) => {
 
   // ─── Refresh user data ────────────────────────────────────────────
   const refreshUser = async () => {
+    const requestGen = accountGenerationRef.current
     if (!userRef.current || userRef.current._isSupabaseFallback) {
       setBackendStatus('connecting')
     }
     try {
       const { data } = await api.get('/api/users/me/')
+      if (!mountedRef.current || accountGenerationRef.current !== requestGen) return null
       if (data) {
         if (data.token) localStorage.setItem('vibehub_token', data.token)
         setUser(data)
@@ -626,6 +749,7 @@ const buildSupabaseUser = (supabaseUser) => {
         return data
       }
     } catch (err) {
+      if (!mountedRef.current || accountGenerationRef.current !== requestGen) return null
       const errorType = classifyError(err)
       if (isTransientError(errorType)) {
         setBackendStatus('offline')
@@ -639,9 +763,16 @@ const buildSupabaseUser = (supabaseUser) => {
     return null
   }
 
+  const isIdentityVerified = Boolean(user && !user._isSupabaseFallback)
+  const canonicalUserId = isIdentityVerified ? String(user.id || user._id) : null
+  const canonicalUsername = isIdentityVerified ? user.username : null
+
   const value = {
     session,
     user,
+    isIdentityVerified,
+    canonicalUserId,
+    canonicalUsername,
     loading,
     authError,
     backendStatus,

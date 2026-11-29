@@ -101,8 +101,9 @@ export const prefetchRouteChunk = (path) => {
 /**
  * Intelligent route-specific TanStack Query data prefetching with user-scoped cache keys.
  */
-export const prefetchRouteData = (path, userId, username = null) => {
-  if (!path || !userId || !shouldPrefetch()) return;
+export const prefetchRouteData = (path, userId, username = null, options = {}) => {
+  const { isIdentityVerified = true } = options;
+  if (!path || !userId || !isIdentityVerified || !shouldPrefetch()) return;
   const cleanPath = path.split('?')[0].split('#')[0];
 
   if (cleanPath === '/explore') {
@@ -124,16 +125,28 @@ export const prefetchRouteData = (path, userId, username = null) => {
       staleTime: 30 * 1000,
     });
   } else if (cleanPath.startsWith('/profile/')) {
-    const targetUsername = cleanPath.replace('/profile/', '') || username;
-    if (targetUsername && targetUsername !== 'me') {
+    const rawTarget = cleanPath.replace('/profile/', '');
+    const isOwnAlias = rawTarget === 'me' || (username && rawTarget.toLowerCase() === username.toLowerCase());
+    if (isOwnAlias) {
       queryClient.prefetchQuery({
-        queryKey: ['profile', targetUsername, userId],
-        queryFn: () => profilesService.getProfile(targetUsername, userId),
+        queryKey: ['profile', 'me', userId],
+        queryFn: () => profilesService.getMyProfile(),
         staleTime: 60 * 1000,
       });
       queryClient.prefetchQuery({
-        queryKey: ['profile-posts', targetUsername, userId],
-        queryFn: () => postsService.getUserPosts(targetUsername, userId),
+        queryKey: ['profile-posts', userId, userId],
+        queryFn: () => postsService.getUserPosts(userId, userId),
+        staleTime: 60 * 1000,
+      });
+    } else if (rawTarget && rawTarget !== 'undefined' && rawTarget !== 'null') {
+      queryClient.prefetchQuery({
+        queryKey: ['profile', rawTarget, userId],
+        queryFn: () => profilesService.getProfile(rawTarget, userId),
+        staleTime: 60 * 1000,
+      });
+      queryClient.prefetchQuery({
+        queryKey: ['profile-posts', rawTarget, userId],
+        queryFn: () => postsService.getUserPosts(rawTarget, userId),
         staleTime: 60 * 1000,
       });
     }
@@ -149,10 +162,10 @@ export const prefetchRouteData = (path, userId, username = null) => {
   }
 };
 
-export const prefetchRoute = (path, userId = null, username = null) => {
+export const prefetchRoute = (path, userId = null, username = null, options = {}) => {
   prefetchRouteChunk(path);
-  if (userId) {
-    prefetchRouteData(path, userId, username);
+  if (userId && options.isIdentityVerified !== false) {
+    prefetchRouteData(path, userId, username, options);
   }
 };
 

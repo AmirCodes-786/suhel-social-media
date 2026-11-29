@@ -26,7 +26,7 @@ const Sidebar = ({
   hideMobileNav = false,
   mobileNavClassName = ''
 }) => {
-  const { user, logout } = useAuth()
+  const { user, logout, isIdentityVerified } = useAuth()
   const userId = user?.id || user?._id
   const navigate = useNavigate()
   const location = useLocation()
@@ -52,7 +52,7 @@ const Sidebar = ({
       icon: Bell, 
       badge: unreadNotificationsCount > 0 ? unreadNotificationsCount : null 
     },
-    { name: 'Profile', path: user?.username ? `/profile/${user.username}` : '/profile/me', icon: User },
+    { name: 'Profile', path: '/profile/me', icon: User },
   ]
 
   return (
@@ -77,9 +77,9 @@ const Sidebar = ({
               <NavLink
                 key={item.name}
                 to={item.path}
-                onMouseEnter={() => prefetchRoute(item.path, userId, user?.username)}
-                onFocus={() => prefetchRoute(item.path, userId, user?.username)}
-                onTouchStart={() => prefetchRoute(item.path, userId, user?.username)}
+                onMouseEnter={() => prefetchRoute(item.path, userId, user?.username, { isIdentityVerified })}
+                onFocus={() => prefetchRoute(item.path, userId, user?.username, { isIdentityVerified })}
+                onTouchStart={() => prefetchRoute(item.path, userId, user?.username, { isIdentityVerified })}
                 onClick={() => perfMonitor.startNavigation(item.path)}
                 className={`
                   relative flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group
@@ -170,7 +170,7 @@ const Sidebar = ({
             <NavLink
               key={item.name}
               to={item.path}
-              onTouchStart={() => prefetchRoute(item.path, userId, user?.username)}
+              onTouchStart={() => prefetchRoute(item.path, userId, user?.username, { isIdentityVerified })}
               onClick={() => perfMonitor.startNavigation(item.path)}
               className="relative flex flex-col items-center justify-center p-2.5 text-slate-400 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors focus:outline-none"
             >

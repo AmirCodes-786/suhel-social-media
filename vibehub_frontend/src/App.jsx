@@ -49,6 +49,7 @@ const AppRoutes = () => {
         <Route path="/explore" element={<Explore />} />
         <Route path="/messages" element={<Messages />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/profile" element={<Navigate to="/profile/me" replace />} />
         <Route path="/profile/:username" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/post/:id" element={<PostDetail />} />

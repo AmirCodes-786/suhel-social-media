@@ -5,6 +5,7 @@ import SavedPost from '../models/SavedPost.js';
 import Follow from '../models/Follow.js';
 import User from '../models/User.js';
 import { formatPost, formatComment } from '../utils/formatters.js';
+import { resolveUserByIdentifier } from '../utils/userLookup.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
 import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
 import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
@@ -233,8 +234,9 @@ export const getSavedPosts = async (req, res, next) => {
 
 export const getUserPosts = async (req, res, next) => {
   try {
-    const { username } = req.params;
-    const user = await User.findOne({ username: username.toLowerCase() });
+    const user = await resolveUserByIdentifier(req.params.username, {
+      currentUserId: req.userId,
+    });
 
     if (!user) {
       return res.status(404).json({ detail: 'User not found.' });

@@ -30,7 +30,7 @@ import MessageBubble from '../components/chat/MessageBubble'
 import ConversationItem from '../components/chat/ConversationItem'
 
 const Messages = () => {
-  const { user } = useAuth()
+  const { user, isIdentityVerified } = useAuth()
   const { setHideMobileNav } = useAppShell()
   const { theme } = useTheme()
   const navigate = useNavigate()
@@ -162,13 +162,13 @@ const Messages = () => {
     refetchInterval: () => (!isRealtimeConnected && document.visibilityState === 'visible' ? 12000 : false),
   })
 
-  // 3. TanStack Query: Followed Friends for Quick Direct Messages (scoped by currentUserId)
+  // 3. TanStack Query: Followed Friends for Quick Direct Messages (scoped by verified currentUserId)
   const {
     data: friends = [],
   } = useQuery({
-    queryKey: ['friends-following', currentUserId, user?.username],
-    queryFn: () => followsService.getFollowing(user.username),
-    enabled: Boolean(currentUserId && user?.username),
+    queryKey: ['friends-following', currentUserId],
+    queryFn: () => followsService.getFollowing('me'),
+    enabled: Boolean(currentUserId && isIdentityVerified),
     staleTime: 60 * 1000,
   })
 
@@ -490,7 +490,7 @@ const Messages = () => {
             <Plus className="h-5 w-5" />
           </Link>
           
-          <Link to={`/profile/${user?.username}`}>
+          <Link to="/profile/me">
             <img
               src={user?.profile?.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
               alt={user?.username || 'Profile'}
