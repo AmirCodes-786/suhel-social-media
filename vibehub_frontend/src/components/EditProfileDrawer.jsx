@@ -64,6 +64,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
 
     try {
       const profileData = {
+        username,
         first_name: firstName,
         last_name: lastName,
         bio,
@@ -73,7 +74,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
         cover_picture: user.profile?.cover_picture || null
       }
 
-      await profilesService.updateProfile(user.id, profileData, avatarFile, coverFile)
+      await profilesService.updateProfile(user.id || user._id, profileData, avatarFile, coverFile)
       const updatedUser = await refreshUser()
       if (onProfileUpdated) {
         onProfileUpdated(updatedUser)
@@ -81,7 +82,7 @@ const EditProfileDrawer = ({ isOpen, onClose, onProfileUpdated }) => {
       onClose()
     } catch (error) {
       console.error('Error updating profile:', error)
-      alert('Failed to update profile. Please check your credentials or network.')
+      alert(error?.response?.data?.error || 'Failed to update profile. Please check your credentials or network.')
     } finally {
       setUploading(false)
     }

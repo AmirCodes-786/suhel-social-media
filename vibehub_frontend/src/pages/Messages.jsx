@@ -19,7 +19,7 @@ import { supabase } from '../supabaseClient'
 import { chatService, followsService } from '../supabaseService'
 import { cacheHelpers } from '../context/QueryProvider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import ConfirmationModal from '../components/ConfirmationModal'
 import { useTheme } from '../context/ThemeContext'
 import MediaViewerModal from '../components/MediaViewerModal'
@@ -32,6 +32,7 @@ const Messages = () => {
   const { user } = useAuth()
   const { theme } = useTheme()
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
 
   const currentUserId = user?.id || user?._id
@@ -70,6 +71,18 @@ const Messages = () => {
     staleTime: 30 * 1000,
     refetchInterval: 10000,
   })
+
+  // Auto-select conversation if navigated from Profile "Message" button
+  useEffect(() => {
+    const targetConvId = location.state?.activeConversationId
+    if (targetConvId && conversations.length > 0) {
+      const match = conversations.find((c) => c.id === targetConvId)
+      if (match) {
+        setActiveConversation(match)
+        navigate(location.pathname, { replace: true, state: {} })
+      }
+    }
+  }, [location.state, location.pathname, conversations, navigate])
 
   // 2. TanStack Query: Messages for Active Conversation
   const {

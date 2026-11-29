@@ -126,7 +126,10 @@ export const changePassword = async (req, res, next) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    if (user.password && old_password) {
+    if (user.password) {
+      if (!old_password) {
+        return res.status(400).json({ error: 'Current password is required.' });
+      }
       const isMatch = await user.comparePassword(old_password);
       if (!isMatch) {
         return res.status(400).json({ error: 'Incorrect current password.' });

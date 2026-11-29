@@ -27,7 +27,7 @@ export const corsMiddleware = cors({
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
-  exposedHeaders: ['X-Has-More', 'X-Next-Cursor', 'x-has-more', 'x-next-cursor'],
+  exposedHeaders: ['X-Has-More', 'X-Next-Cursor', 'x-has-more', 'x-next-cursor', 'X-VibeHub-Token', 'x-vibehub-token'],
 });
 
 export const apiLimiter = rateLimit({

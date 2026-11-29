@@ -163,8 +163,8 @@ const Profile = () => {
   const handleStartMessage = async () => {
     if (!currentUserId || !profileUser) return
     try {
-      await chatService.getOrCreateConversation(currentUserId, profileUser.id)
-      navigate('/messages')
+      const convId = await chatService.getOrCreateConversation(currentUserId, profileUser.id)
+      navigate('/messages', { state: { activeConversationId: convId } })
     } catch (error) {
       console.error('Error starting conversation:', error)
     }

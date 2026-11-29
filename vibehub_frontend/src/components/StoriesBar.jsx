@@ -4,8 +4,9 @@ import { useAuth } from '../context/AuthContext'
 
 const StoriesBar = ({ groupedStories = [], onStoryClick, onAddStoryClick }) => {
   const { user } = useAuth()
+  const currentUserId = user?.id || user?._id
 
-  const currentUserStoriesGroup = groupedStories.find(g => g.user.id === user?.id)
+  const currentUserStoriesGroup = groupedStories.find(g => g.user.id === currentUserId)
   const hasOwnStory = currentUserStoriesGroup && currentUserStoriesGroup.stories.length > 0
 
   return (
@@ -52,7 +53,7 @@ const StoriesBar = ({ groupedStories = [], onStoryClick, onAddStoryClick }) => {
 
       {/* Grouped Stories */}
       {groupedStories.map((group) => {
-        if (group.user.id === user?.id) return null
+        if (group.user.id === currentUserId) return null
 
         const allViewed = group.stories.every(story => story.is_viewed)
 

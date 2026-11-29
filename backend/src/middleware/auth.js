@@ -140,7 +140,15 @@ export const authenticate = async (req, res, next) => {
         expiresIn: config.jwt.expiresIn,
       });
       res.setHeader('X-VibeHub-Token', nativeToken);
-      res.setHeader('Access-Control-Expose-Headers', 'X-VibeHub-Token');
+      const existingExpose = res.getHeader('Access-Control-Expose-Headers');
+      if (existingExpose) {
+        const exposeStr = Array.isArray(existingExpose) ? existingExpose.join(', ') : String(existingExpose);
+        if (!exposeStr.toLowerCase().includes('x-vibehub-token')) {
+          res.setHeader('Access-Control-Expose-Headers', `${exposeStr}, X-VibeHub-Token`);
+        }
+      } else {
+        res.setHeader('Access-Control-Expose-Headers', 'X-VibeHub-Token');
+      }
     } catch {
       // Ignore token signing errors
     }

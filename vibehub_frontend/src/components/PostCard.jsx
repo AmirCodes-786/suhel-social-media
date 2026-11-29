@@ -31,7 +31,8 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
     setCommentsCount(post.comments_count || 0)
   }, [post.comments_count])
 
-  const isOwnPost = user?.id === post.author || user?.id === post.author_detail?.id
+  const currentUserId = user?.id || user?._id
+  const isOwnPost = currentUserId === post.author || currentUserId === post.author_detail?.id
 
   // Handle double-tap to like (Instagram style)
   const handleDoubleTap = () => {

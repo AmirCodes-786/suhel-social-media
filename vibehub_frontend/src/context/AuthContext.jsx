@@ -315,10 +315,15 @@ const buildSupabaseUser = (supabaseUser) => {
         setLoading(false)
         return { user: null, pending_sync: true }
       }
+
+      setLoading(false)
+      const errMsg = err?.response?.data?.error || err?.response?.data?.detail || err.message || 'Registration failed'
+      setAuthError(errMsg)
+      throw new Error(errMsg)
     }
 
     setLoading(false)
-    return null
+    throw new Error('Registration failed. Please try again.')
   }
 
   // ─── Email / Password Login ───────────────────────────────────────
@@ -374,7 +379,13 @@ const buildSupabaseUser = (supabaseUser) => {
       return data
     } catch (error) {
       setLoading(false)
-      setAuthError(error.message)
+      const msg = error?.message || ''
+      if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('ENOTFOUND')) {
+        const friendlyMsg = 'Unable to reach authentication servers. Please ensure the backend server is running and try again.'
+        setAuthError(friendlyMsg)
+        throw new Error(friendlyMsg)
+      }
+      setAuthError(msg)
       throw error
     }
   }
@@ -384,6 +395,19 @@ const buildSupabaseUser = (supabaseUser) => {
     setLoading(true)
     setAuthError(null)
     try {
+      // Preflight check so the browser does not redirect to an unreachable/paused Supabase domain
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+      if (!supabaseUrl || supabaseUrl.includes('placeholder-project')) {
+        throw new Error('Google Sign-In is not configured. Please sign in with Email/Password.')
+      }
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 3000)
+      try {
+        await fetch(`${supabaseUrl}/auth/v1/health`, { signal: controller.signal })
+      } finally {
+        clearTimeout(timeoutId)
+      }
+
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -394,13 +418,18 @@ const buildSupabaseUser = (supabaseUser) => {
       return data
     } catch (error) {
       setLoading(false)
-      const msg = error.message || ''
-      if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('ENOTFOUND')) {
-        const detailedMsg = 'Supabase is unreachable (project paused or deleted). Unpause your project in the Supabase Dashboard, or login with Email/Password.'
+      const msg = error?.message || ''
+      if (
+        error?.name === 'AbortError' ||
+        msg.includes('Failed to fetch') ||
+        msg.includes('NetworkError') ||
+        msg.includes('ENOTFOUND')
+      ) {
+        const detailedMsg = 'Google Sign-In is unavailable because Supabase is unreachable (project paused or deleted). Unpause your project in the Supabase Dashboard, or sign in with Email/Password.'
         setAuthError(detailedMsg)
         throw new Error(detailedMsg)
       }
-      setAuthError(error.message)
+      setAuthError(msg)
       throw error
     }
   }
@@ -414,6 +443,10 @@ const buildSupabaseUser = (supabaseUser) => {
       if (error) throw error
       return true
     } catch (error) {
+      const msg = error?.message || ''
+      if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('ENOTFOUND')) {
+        throw new Error('Password reset email service is currently unavailable because Supabase is unreachable. Please contact support or unpause your Supabase project.')
+      }
       throw error
     }
   }

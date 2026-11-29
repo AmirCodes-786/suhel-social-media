@@ -92,7 +92,8 @@ export const StoryViewerModal = ({
 
   const currentGroup = groupList[groupIndex]
   const currentStory = currentGroup?.stories[storyIndex]
-  const isOwnStory = currentGroup?.user.id === user?.id
+  const currentUserId = user?.id || user?._id
+  const isOwnStory = currentGroup?.user.id === currentUserId
   const isVideo = currentStory?.media_type === 'video'
 
   const handlePrev = useCallback(() => {
@@ -133,7 +134,7 @@ export const StoryViewerModal = ({
     markViewed()
 
     if (isOwnStory) {
-      setViewersCount(currentStory.viewers?.length || 0)
+      setViewersCount(currentStory.viewers_count ?? currentStory.viewers?.length ?? 0)
       setShowViewers(false)
     }
   }, [currentStory, groupIndex, storyIndex, user, isOwnStory, onStoryViewed])
