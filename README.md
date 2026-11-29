@@ -240,8 +240,11 @@ MONGODB_URI=mongodb://127.0.0.1:27017/vibehub
 JWT_SECRET=your-jwt-secret-at-least-32-characters-long
 JWT_EXPIRES_IN=7d
 
-# Supabase JWT Secret (found in Supabase Dashboard > Project Settings > API > JWT Settings)
-SUPABASE_JWT_SECRET=your-supabase-jwt-secret
+# Supabase Auth project URL; used for issuer validation and public JWKS discovery
+SUPABASE_URL=https://your-project.supabase.co
+
+# Optional, only for legacy HS256 Supabase JWTs. Asymmetric keys use JWKS.
+# SUPABASE_JWT_SECRET=your-legacy-supabase-jwt-secret
 
 # Cloudinary Storage Credentials (Optional: cloud media hosting)
 CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
@@ -346,7 +349,7 @@ Vite outputs minified, tree-shaken chunks into `vibehub_frontend/dist/`.
 - **Root Directory:** `backend`
 - **Build Command:** `npm install`
 - **Start Command:** `node src/server.js`
-- **Environment Variables:** Set `NODE_ENV=production`, `PORT=5000`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `SUPABASE_JWT_SECRET`, `CORS_ORIGIN` (your frontend domain), and Cloudinary keys.
+- **Environment Variables:** Set `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, `SUPABASE_URL` when Supabase Auth is enabled, and `CORS_ORIGIN` (your frontend domain). `SUPABASE_JWT_SECRET` is needed only for legacy HS256 Supabase tokens; asymmetric tokens use the project's JWKS endpoint. Cloudinary keys are optional.
 
 ---
 

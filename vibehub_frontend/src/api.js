@@ -89,6 +89,12 @@ const isRetryableGet = (errorType) => {
 let _cachedSupabaseToken = null
 let _tokenCacheTime = 0
 const TOKEN_CACHE_MS = 30_000 // Cache for 30 seconds
+let _authRevision = 0
+let _authRecovery = null
+let _authRecoverySource = null
+let _lastAuthRecovery = null
+const authRecoveredListeners = new Set()
+const authInvalidatedListeners = new Set()
 
 const getSupabaseToken = async () => {
   const now = Date.now()
@@ -100,7 +106,8 @@ const getSupabaseToken = async () => {
     _cachedSupabaseToken = session?.access_token || null
     _tokenCacheTime = now
     return _cachedSupabaseToken
-  } catch {
+  } catch (error) {
+    console.warn('[API] Supabase session lookup failed; preserving the cached session:', error?.message)
     return _cachedSupabaseToken // Return stale cache on error
   }
 }
@@ -109,12 +116,85 @@ const getSupabaseToken = async () => {
 export const invalidateTokenCache = () => {
   _cachedSupabaseToken = null
   _tokenCacheTime = 0
+  _authRevision += 1
 }
 
 // Listen for Supabase auth changes to invalidate cache
-supabase.auth.onAuthStateChange(() => {
-  invalidateTokenCache()
+supabase.auth.onAuthStateChange((event) => {
+  _cachedSupabaseToken = null
+  _tokenCacheTime = 0
+  if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+    _authRevision += 1
+  }
 })
+
+export const onAuthRecovered = (listener) => {
+  authRecoveredListeners.add(listener)
+  return () => authRecoveredListeners.delete(listener)
+}
+
+export const onAuthInvalidated = (listener) => {
+  authInvalidatedListeners.add(listener)
+  return () => authInvalidatedListeners.delete(listener)
+}
+
+const notifyListeners = (listeners) => {
+  for (const listener of listeners) {
+    try {
+      listener()
+    } catch (error) {
+      console.error('[API] Authentication state listener failed:', error)
+    }
+  }
+}
+
+const refreshSupabaseToken = (sourceToken, sourceRevision) => {
+  if (
+    _lastAuthRecovery?.sourceToken === sourceToken &&
+    _lastAuthRecovery.sourceRevision === sourceRevision &&
+    _lastAuthRecovery.result?.revision === _authRevision
+  ) {
+    return Promise.resolve(_lastAuthRecovery.result)
+  }
+  if (_authRecovery) {
+    if (_authRecoverySource?.token === sourceToken &&
+        _authRecoverySource?.revision === sourceRevision) {
+      return _authRecovery
+    }
+    return _authRecovery.then(() => refreshSupabaseToken(sourceToken, sourceRevision))
+  }
+  if (_authRevision !== sourceRevision) return Promise.resolve(null)
+
+  _authRecoverySource = { token: sourceToken, revision: sourceRevision }
+  _authRecovery = (async () => {
+    try {
+      const { data, error } = await supabase.auth.refreshSession()
+      if (error) throw error
+      const token = data?.session?.access_token
+      if (!token || _authRevision !== sourceRevision) return null
+
+      const nativeToken = localStorage.getItem('vibehub_token')
+      if (nativeToken && nativeToken === sourceToken) {
+        localStorage.removeItem('vibehub_token')
+      }
+
+      invalidateTokenCache()
+      _cachedSupabaseToken = token
+      _tokenCacheTime = Date.now()
+      notifyListeners(authRecoveredListeners)
+      const result = { token, revision: _authRevision }
+      _lastAuthRecovery = { sourceToken, sourceRevision, result }
+      return result
+    } catch (error) {
+      console.warn('[API] Supabase session refresh failed:', error?.message || 'No refreshed session returned')
+      return null
+    } finally {
+      _authRecovery = null
+      _authRecoverySource = null
+    }
+  })()
+  return _authRecovery
+}
 
 // ─── Axios Instance ─────────────────────────────────────────────────
 const api = axios.create({
@@ -127,14 +207,30 @@ api.interceptors.request.use(
   async (config) => {
     config._startTime = Date.now()
     config._retryCount = config._retryCount || 0
+    config._authRevision = _authRevision
 
     try {
+      if (config._recoveryToken) {
+        config.headers = config.headers || {}
+        config.headers.Authorization = `Bearer ${config._recoveryToken}`
+        config._authToken = config._recoveryToken
+        config._authType = 'supabase-session-retry'
+        if (config._authRevision !== _authRevision) {
+          return Promise.reject(new axios.CanceledError('Authentication changed while preparing request'))
+        }
+        return config
+      }
+
       // 1. Check for native JWT token
       const nativeToken = localStorage.getItem('vibehub_token')
       if (nativeToken) {
         config.headers = config.headers || {}
         config.headers.Authorization = `Bearer ${nativeToken}`
+        config._authToken = nativeToken
         config._authType = 'native-jwt'
+        if (config._authRevision !== _authRevision) {
+          return Promise.reject(new axios.CanceledError('Authentication changed while preparing request'))
+        }
         return config
       }
 
@@ -143,12 +239,21 @@ api.interceptors.request.use(
       if (supabaseToken) {
         config.headers = config.headers || {}
         config.headers.Authorization = `Bearer ${supabaseToken}`
+        config._authToken = supabaseToken
         config._authType = 'supabase-session'
       } else {
+        config._authToken = null
         config._authType = 'anonymous'
       }
     } catch (error) {
+      if (error instanceof axios.CanceledError) {
+        return Promise.reject(error)
+      }
       console.error('[API] Error attaching auth token:', error)
+    }
+
+    if (config._authRevision !== _authRevision) {
+      return Promise.reject(new axios.CanceledError('Authentication changed while preparing request'))
     }
 
     return config
@@ -161,8 +266,14 @@ api.interceptors.response.use(
   (response) => {
     // Automatically capture native token issued by backend
     const nativeToken = response.headers?.['x-vibehub-token'] || response.data?.token
-    if (nativeToken && typeof nativeToken === 'string') {
+    if (
+      nativeToken &&
+      typeof nativeToken === 'string' &&
+      response.config?._authRevision === _authRevision
+    ) {
       localStorage.setItem('vibehub_token', nativeToken)
+      _cachedSupabaseToken = null
+      _tokenCacheTime = 0
     }
 
     const duration = Date.now() - (response.config?._startTime || Date.now())
@@ -207,30 +318,42 @@ api.interceptors.response.use(
       return api(originalRequest)
     }
 
-    // ── 401 Recovery: single controlled retry ──
-    // Only on genuine 401 (AUTH_ERROR), never on network/timeout/5xx
-    if (errorType === ErrorType.AUTH_ERROR && originalRequest && !originalRequest._retry) {
-      originalRequest._retry = true
-
-      const hadNativeToken = Boolean(localStorage.getItem('vibehub_token'))
-      if (hadNativeToken) {
-        // Native token was rejected by server — clear it
-        localStorage.removeItem('vibehub_token')
+    // ── One single-flight 401 recovery; permanent 403s are never retried. ──
+    const requestUrl = originalRequest?.url || ''
+    const isLoginRequest = /\/api\/auth\/(login|register|google)(?:\/|$)/.test(requestUrl)
+    if (
+      errorType === ErrorType.AUTH_ERROR &&
+      originalRequest &&
+      !originalRequest._authRetry &&
+      !isLoginRequest &&
+      originalRequest._authToken
+    ) {
+      originalRequest._authRetry = true
+      const recovered = await refreshSupabaseToken(
+        originalRequest._authToken,
+        originalRequest._authRevision
+      )
+      if (recovered && recovered.revision === _authRevision) {
+        originalRequest._recoveryToken = recovered.token
+        originalRequest._authRevision = recovered.revision
+        return api(originalRequest)
       }
 
-      // Try Supabase session as recovery
-      try {
-        invalidateTokenCache()
-        const { data: { session } } = await supabase.auth.getSession()
-        if (session?.access_token) {
-          originalRequest.headers = originalRequest.headers || {}
-          originalRequest.headers.Authorization = `Bearer ${session.access_token}`
-          originalRequest._authType = 'supabase-session-retry'
-          return api(originalRequest)
+      if (originalRequest._authRevision === _authRevision) {
+        const nativeToken = localStorage.getItem('vibehub_token')
+        if (nativeToken && nativeToken === originalRequest._authToken) {
+          localStorage.removeItem('vibehub_token')
+          invalidateTokenCache()
         }
-      } catch (sessionErr) {
-        console.error('[API] Failed to retrieve fallback Supabase session:', sessionErr)
+        notifyListeners(authInvalidatedListeners)
       }
+    } else if (
+      errorType === ErrorType.AUTH_ERROR &&
+      originalRequest?._authRetry &&
+      originalRequest._recoveryToken &&
+      originalRequest._authRevision === _authRevision
+    ) {
+      notifyListeners(authInvalidatedListeners)
     }
 
     return Promise.reject(error)

@@ -2,28 +2,12 @@ import jwt from 'jsonwebtoken';
 import config from '../config/index.js';
 import User from '../models/User.js';
 import Profile from '../models/Profile.js';
+import { verifySupabaseToken } from '../utils/supabaseJwt.js';
 
-/**
- * Cryptographic Supabase JWT verifier.
- * Requires SUPABASE_JWT_SECRET and HS256 signature verification.
- * Never falls back to unverified jwt.decode().
- */
-const verifySupabaseToken = (token) => {
-  if (!token || !config.supabase.jwtSecret) {
-    return null;
-  }
-
-  try {
-    const decoded = jwt.verify(token, config.supabase.jwtSecret, {
-      algorithms: ['HS256'],
-    });
-    if (decoded && typeof decoded === 'object' && decoded.sub) {
-      return decoded;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+const getBearerToken = (req) => {
+  const authHeader = req.headers.authorization || req.headers.Authorization;
+  const match = typeof authHeader === 'string' && authHeader.match(/^Bearer\s+(\S+)$/i);
+  return match?.[1] || null;
 };
 
 /**
@@ -87,31 +71,31 @@ const resolveSupabaseUser = async (decoded) => {
 };
 
 export const authenticate = async (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization || req.headers.Authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({
-        detail: 'Authentication credentials were not provided.',
-      });
-    }
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({
+      detail: 'Authentication credentials were not provided.',
+    });
+  }
 
-    const token = authHeader.split(' ')[1];
+  try {
     let user = null;
 
     // 1. Attempt verification with native JWT secret
     try {
-      const decodedNative = jwt.verify(token, config.jwt.secret);
-      if (decodedNative?.id) {
+      const decodedNative = jwt.verify(token, config.jwt.secret, {
+        algorithms: ['HS256'],
+      });
+      if (decodedNative?.id && Number.isFinite(decodedNative.exp)) {
         user = await User.findById(decodedNative.id).populate('profile');
       }
     } catch {
       // Native JWT verification failed, proceed to Supabase check
     }
 
-    // 2. Attempt SECURE verification with Supabase JWT secret
-    //    NEVER uses jwt.decode() — signature MUST be cryptographically verified
+    // 2. Verify Supabase legacy HS256 or asymmetric signing-key JWT.
     if (!user) {
-      const decodedSupabase = verifySupabaseToken(token);
+      const decodedSupabase = await verifySupabaseToken(token);
 
       if (decodedSupabase) {
         user = await resolveSupabaseUser(decodedSupabase);
@@ -144,48 +128,50 @@ export const authenticate = async (req, res, next) => {
         res.setHeader('Access-Control-Expose-Headers', 'X-VibeHub-Token');
       }
     } catch {
-      // Ignore token signing errors
+      console.error('[AuthMiddleware] Unable to issue native session token.');
     }
 
     next();
   } catch (error) {
-    console.error('[AuthMiddleware] Error in authentication:', error);
-    return res.status(401).json({
-      detail: 'Authentication failed.',
-      error: error.message,
-    });
+    console.error('[AuthMiddleware] Authentication processing failed:', error.message);
+    next(error);
   }
 };
 
 export const optionalAuth = async (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization || req.headers.Authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      req.user = null;
-      req.userId = null;
-      return next();
-    }
+  const token = getBearerToken(req);
+  if (!token) {
+    req.user = null;
+    req.userId = null;
+    return next();
+  }
 
-    const token = authHeader.split(' ')[1];
+  try {
     let user = null;
 
     // 1. Native JWT
     try {
-      const decodedNative = jwt.verify(token, config.jwt.secret);
-      if (decodedNative?.id) {
+      const decodedNative = jwt.verify(token, config.jwt.secret, {
+        algorithms: ['HS256'],
+      });
+      if (decodedNative?.id && Number.isFinite(decodedNative.exp)) {
         user = await User.findById(decodedNative.id).populate('profile');
       }
     } catch {
       // Ignore
     }
 
-    // 2. Supabase JWT (secure verification only)
+    // 2. Supabase JWT (signature and standard claims verified)
     if (!user) {
-      const decodedSupabase = verifySupabaseToken(token);
+      const decodedSupabase = await verifySupabaseToken(token);
       if (decodedSupabase?.sub) {
         user = await User.findById(decodedSupabase.sub).populate('profile');
-        if (!user && decodedSupabase.email) {
-          user = await User.findOne({ email: decodedSupabase.email }).populate('profile');
+        const isEmailVerified =
+          decodedSupabase.email_verified === true ||
+          decodedSupabase.user_metadata?.email_verified === true ||
+          Boolean(decodedSupabase.app_metadata?.provider && decodedSupabase.app_metadata.provider !== 'email');
+        if (!user && decodedSupabase.email && isEmailVerified) {
+          user = await User.findOne({ email: decodedSupabase.email.toLowerCase() }).populate('profile');
         }
       }
     }
@@ -193,10 +179,8 @@ export const optionalAuth = async (req, res, next) => {
     req.user = user || null;
     req.userId = user ? (user._id || user.id).toString() : null;
     next();
-  } catch {
-    req.user = null;
-    req.userId = null;
-    next();
+  } catch (error) {
+    next(error);
   }
 };
 

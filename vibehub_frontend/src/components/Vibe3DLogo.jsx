@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
@@ -98,11 +98,12 @@ const Vibe3DLogo = ({ size = 110, className = '' }) => {
     window.addEventListener('mousemove', handleMouseMove)
 
     // 10. Animation Loop
-    const clock = new THREE.Clock()
+    const timer = new THREE.Timer()
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate)
-      const elapsed = clock.getElapsedTime()
+      timer.update()
+      const elapsed = timer.getElapsed()
 
       // Mouse lerp
       currentX += (targetX - currentX) * 0.05
@@ -127,6 +128,7 @@ const Vibe3DLogo = ({ size = 110, className = '' }) => {
     return () => {
       window.removeEventListener('mousemove', handleMouseMove)
       cancelAnimationFrame(animationFrameId)
+      timer.dispose()
 
       knotGeom.dispose()
       knotMat.dispose()

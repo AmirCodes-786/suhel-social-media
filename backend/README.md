@@ -50,7 +50,9 @@ Key environment variables:
 - `PORT`: HTTP port (default: `5000`)
 - `MONGODB_URI`: MongoDB connection string
 - `JWT_SECRET`: Secret key for native JWT tokens
-- `SUPABASE_JWT_SECRET`: Optional Supabase JWT secret for backward compatibility
+- `SUPABASE_URL`: Supabase project URL; required for Supabase token issuer validation and JWKS lookup
+- `SUPABASE_JWT_SECRET`: Optional, only while the project issues legacy HS256 JWTs
+- `SUPABASE_JWKS_URL`: Optional override for a self-hosted Supabase JWKS endpoint
 - `CLOUDINARY_*`: Cloudinary credentials (optional; falls back to local disk storage)
 - `CORS_ORIGIN`: Allowed origins for frontend access
 
@@ -73,7 +75,7 @@ npm test
 ## 🔐 Authentication
 The backend supports **Dual Authentication**:
 1. **Native JWT**: User registers or logs in via `/api/auth/register` or `/api/auth/login`. Returns Bearer JWT.
-2. **Supabase JWT**: Accepts tokens issued by Supabase Auth (`Authorization: Bearer <supabase_token>`). Automatically verifies the token and synchronizes/retrieves the user profile in MongoDB.
+2. **Supabase JWT**: Accepts tokens issued by Supabase Auth (`Authorization: Bearer <supabase_token>`). Verifies legacy HS256 signatures or ES256/RS256/EdDSA signatures using cached trusted JWKS, validates issuer/audience/expiry, and synchronizes/retrieves the user profile in MongoDB.
 
 ## 📡 API Endpoints Summary
 

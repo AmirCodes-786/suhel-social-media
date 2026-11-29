@@ -1,4 +1,4 @@
-import api from '../api';
+import api, { ErrorType, classifyError, onAuthRecovered } from '../api';
 
 class RealtimeClient {
   constructor() {
@@ -7,8 +7,15 @@ class RealtimeClient {
     this.connected = false;
     this.reconnectTimer = null;
     this.retryCount = 0;
+    this.connectionPromise = null;
+    this.connectionGeneration = 0;
     this.listeners = new Map(); // event -> Set<cb>
     this.statusListeners = new Set();
+    this.unsubscribeAuthRecovery = onAuthRecovered(() => {
+      if (this.userId && !this.eventSource && !this.connectionPromise) {
+        this.connect(this.userId);
+      }
+    });
   }
 
   on(event, callback) {
@@ -59,45 +66,67 @@ class RealtimeClient {
     if (this.userId === userId && this.eventSource && this.eventSource.readyState !== EventSource.CLOSED) {
       return;
     }
+    if (this.userId === userId && this.connectionPromise) return this.connectionPromise;
 
     this.disconnect();
     this.userId = userId;
+    const generation = this.connectionGeneration;
+
+    this.connectionPromise = (async () => {
+      try {
+        const { data } = await api.post('/api/realtime/ticket');
+        if (!data?.ticket || this.userId !== userId || generation !== this.connectionGeneration) return;
+
+        const baseUrl = api.defaults.baseURL || 'http://localhost:5000';
+        const streamUrl = `${baseUrl}/api/realtime/stream?ticket=${encodeURIComponent(data.ticket)}`;
+        const es = new EventSource(streamUrl);
+        this.eventSource = es;
+
+        es.addEventListener('connected', () => {
+          if (generation !== this.connectionGeneration || this.eventSource !== es) return;
+          this.retryCount = 0;
+          this.setConnected(true);
+        });
+
+        const events = ['message:new', 'message:deleted', 'conversation:cleared', 'notification:new'];
+        for (const evt of events) {
+          es.addEventListener(evt, (e) => {
+            try {
+              const parsed = JSON.parse(e.data);
+              this.dispatch(evt, parsed);
+            } catch {
+              // Ignore malformed SSE payload
+            }
+          });
+        }
+
+        es.onerror = () => {
+          if (generation !== this.connectionGeneration || this.eventSource !== es) return;
+          this.setConnected(false);
+          es.close();
+          this.eventSource = null;
+          console.warn('[Realtime] SSE connection closed; reconnecting with backoff')
+          this.scheduleReconnect();
+        };
+      } catch (error) {
+        if (generation !== this.connectionGeneration) return;
+        this.setConnected(false);
+        const errorType = classifyError(error);
+        console.warn(
+          `[Realtime] Ticket request failed (${errorType}${error.response?.status ? `, HTTP ${error.response.status}` : ''})`
+        )
+        if (errorType !== ErrorType.AUTH_ERROR && errorType !== ErrorType.FORBIDDEN) {
+          this.scheduleReconnect();
+        }
+      }
+    })();
 
     try {
-      const { data } = await api.post('/api/realtime/ticket');
-      if (!data?.ticket || this.userId !== userId) return;
-
-      const baseUrl = api.defaults.baseURL || 'http://localhost:5000';
-      const streamUrl = `${baseUrl}/api/realtime/stream?ticket=${encodeURIComponent(data.ticket)}`;
-      const es = new EventSource(streamUrl);
-      this.eventSource = es;
-
-      es.addEventListener('connected', () => {
-        this.retryCount = 0;
-        this.setConnected(true);
-      });
-
-      const events = ['message:new', 'message:deleted', 'conversation:cleared', 'notification:new'];
-      for (const evt of events) {
-        es.addEventListener(evt, (e) => {
-          try {
-            const parsed = JSON.parse(e.data);
-            this.dispatch(evt, parsed);
-          } catch {
-            // Ignore malformed SSE payload
-          }
-        });
+      await this.connectionPromise;
+    } finally {
+      if (generation === this.connectionGeneration) {
+        this.connectionPromise = null;
       }
-
-      es.onerror = () => {
-        this.setConnected(false);
-        es.close();
-        this.eventSource = null;
-        this.scheduleReconnect();
-      };
-    } catch {
-      this.setConnected(false);
-      this.scheduleReconnect();
     }
   }
 
@@ -114,8 +143,10 @@ class RealtimeClient {
   }
 
   disconnect() {
+    this.connectionGeneration += 1;
     this.userId = null;
     this.retryCount = 0;
+    this.connectionPromise = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

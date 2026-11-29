@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { Activity } from 'lucide-react'
@@ -162,7 +162,7 @@ const ThreeAuthBackground = ({
     resizeObserver.observe(container)
 
     // 12. Animation loop (pauses automatically when tab is hidden)
-    const clock = new THREE.Clock()
+    const timer = new THREE.Timer()
 
     const animate = () => {
       if (!isPageVisible) {
@@ -170,7 +170,8 @@ const ThreeAuthBackground = ({
         return
       }
       animationFrameId = requestAnimationFrame(animate)
-      const elapsed = clock.getElapsedTime()
+      timer.update()
+      const elapsed = timer.getElapsed()
 
       mouseX += (targetX - mouseX) * 0.04
       mouseY += (targetY - mouseY) * 0.04
@@ -197,7 +198,7 @@ const ThreeAuthBackground = ({
     const handleVisibilityChange = () => {
       isPageVisible = document.visibilityState === 'visible'
       if (isPageVisible && !animationFrameId) {
-        clock.getDelta()
+        timer.reset()
         animate()
       } else if (!isPageVisible && animationFrameId) {
         cancelAnimationFrame(animationFrameId)
@@ -213,6 +214,7 @@ const ThreeAuthBackground = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('mousemove', handleMouseMove)
       resizeObserver.disconnect()
+      timer.dispose()
       if (animationFrameId) cancelAnimationFrame(animationFrameId)
 
       knotGeometry.dispose()

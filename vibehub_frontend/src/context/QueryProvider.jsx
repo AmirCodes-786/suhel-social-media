@@ -1,4 +1,3 @@
-import React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // ─── QueryClient Configuration ─────────────────────────────────────
@@ -12,8 +11,9 @@ export const queryClient = new QueryClient({
       // Do NOT refetch when returning to the tab — prevents skeleton flash
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
-      // Retry once on failure
-      retry: 1,
+      // Retry once for transient failures, never for permanent authorization errors.
+      retry: (failureCount, error) =>
+        failureCount < 1 && ![401, 403].includes(error?.response?.status),
     },
   },
 })

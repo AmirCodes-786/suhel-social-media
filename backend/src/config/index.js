@@ -35,6 +35,8 @@ const config = {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   },
   supabase: {
+    url: process.env.SUPABASE_URL || '',
+    jwksUrl: process.env.SUPABASE_JWKS_URL || '',
     jwtSecret: process.env.SUPABASE_JWT_SECRET || '',
   },
   cloudinary: {

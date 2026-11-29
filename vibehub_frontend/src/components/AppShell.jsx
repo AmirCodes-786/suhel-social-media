@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState, useCallback, createContext, useContext, useRef } from 'react'
+import { Suspense, useEffect, useState, useCallback, createContext, useContext, useRef } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Sidebar from './Sidebar'
@@ -111,6 +111,7 @@ const AppShell = () => {
       unsubMsg()
       unsubDel()
       unsubNotif()
+      realtimeClient.disconnect()
     }
   }, [userId])
 

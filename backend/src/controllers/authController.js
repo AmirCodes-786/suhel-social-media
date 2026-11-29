@@ -3,6 +3,7 @@ import User from '../models/User.js';
 import Profile from '../models/Profile.js';
 import config from '../config/index.js';
 import { populateUserCounts } from '../utils/formatters.js';
+import { verifySupabaseToken } from '../utils/supabaseJwt.js';
 
 const generateToken = (userId) => {
   return jwt.sign({ id: userId }, config.jwt.secret, {
@@ -158,18 +159,14 @@ export const googleLogin = async (req, res, next) => {
   try {
     const { credential } = req.body;
 
-    if (!credential || !config.supabase.jwtSecret) {
+    if (!credential) {
       return res.status(401).json({
         error: 'Verified OAuth token is required.',
       });
     }
 
-    let decoded;
-    try {
-      decoded = jwt.verify(credential, config.supabase.jwtSecret, {
-        algorithms: ['HS256'],
-      });
-    } catch {
+    const decoded = await verifySupabaseToken(credential);
+    if (!decoded) {
       return res.status(401).json({ error: 'Invalid or expired OAuth credential token.' });
     }
 

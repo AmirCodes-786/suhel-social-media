@@ -1,6 +1,10 @@
+import { generateKeyPairSync } from 'crypto';
 import request from 'supertest';
 import app from '../src/app.js';
 import { setupTestDB } from './setup.js';
+import config from '../src/config/index.js';
+import User from '../src/models/User.js';
+import jwt from 'jsonwebtoken';
 
 setupTestDB();
 
@@ -93,5 +97,105 @@ describe('Auth Endpoints', () => {
       .post('/api/auth/google')
       .send({ credential: 'eyJhbGciOiJub25lIn0.eyJlbWFpbCI6InZpY3RpbUB2aWJlaHViLmNvbSJ9.' });
     expect(forgedCredRes.status).toBe(401);
+  });
+
+  it('should restore an existing native account from a verified Supabase token without duplicating it', async () => {
+    const registration = await request(app).post('/api/auth/register').send(testUser);
+    const existingId = registration.body.user.id;
+    const issuer = 'https://auth-test.supabase.co/auth/v1';
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwk = {
+      ...publicKey.export({ format: 'jwk' }),
+      kid: 'auth-test-key',
+      alg: 'ES256',
+      use: 'sig',
+    };
+    const token = jwt.sign({
+      sub: 'supabase-user-id',
+      email: testUser.email,
+      email_verified: true,
+      app_metadata: { provider: 'email' },
+      user_metadata: { user_name: testUser.username },
+      iss: issuer,
+      aud: 'authenticated',
+    }, privateKey, {
+      algorithm: 'ES256',
+      keyid: jwk.kid,
+      expiresIn: '1h',
+    });
+    const previousUrl = config.supabase.url;
+    const previousJwksUrl = config.supabase.jwksUrl;
+    const previousFetch = global.fetch;
+    config.supabase.url = 'https://auth-test.supabase.co';
+    config.supabase.jwksUrl = `${issuer}/.well-known/jwks.json`;
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'max-age=600' },
+      json: async () => ({ keys: [jwk] }),
+    });
+
+    try {
+      const response = await request(app)
+        .get('/api/users/me/')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe(existingId);
+      expect(await User.countDocuments({ email: testUser.email })).toBe(1);
+    } finally {
+      config.supabase.url = previousUrl;
+      config.supabase.jwksUrl = previousJwksUrl;
+      global.fetch = previousFetch;
+    }
+  });
+
+  it('should accept a verified asymmetric Supabase credential for Google login', async () => {
+    const issuer = 'https://google-test.supabase.co/auth/v1';
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwk = {
+      ...publicKey.export({ format: 'jwk' }),
+      kid: 'google-test-key',
+      alg: 'ES256',
+      use: 'sig',
+    };
+    const credential = jwt.sign({
+      sub: 'google-supabase-user',
+      email: 'google-user@vibehub.com',
+      email_verified: true,
+      app_metadata: { provider: 'google' },
+      user_metadata: { full_name: 'Google User' },
+      iss: issuer,
+      aud: 'authenticated',
+    }, privateKey, {
+      algorithm: 'ES256',
+      keyid: jwk.kid,
+      expiresIn: '1h',
+    });
+    const previousUrl = config.supabase.url;
+    const previousJwksUrl = config.supabase.jwksUrl;
+    const previousFetch = global.fetch;
+    config.supabase.url = 'https://google-test.supabase.co';
+    config.supabase.jwksUrl = `${issuer}/.well-known/jwks.json`;
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'max-age=600' },
+      json: async () => ({ keys: [jwk] }),
+    });
+
+    try {
+      const response = await request(app)
+        .post('/api/auth/google')
+        .send({ credential });
+
+      expect(response.status).toBe(200);
+      expect(response.body.user.email).toBe('google-user@vibehub.com');
+      expect(response.body.token).toBeTruthy();
+    } finally {
+      config.supabase.url = previousUrl;
+      config.supabase.jwksUrl = previousJwksUrl;
+      global.fetch = previousFetch;
+    }
   });
 });
