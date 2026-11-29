@@ -12,6 +12,12 @@ const storySchema = new mongoose.Schema(
       type: String,
       required: [true, 'Media is required for story'],
     },
+    media_meta: {
+      public_id: { type: String, default: null },
+      asset_id: { type: String, default: null },
+      resource_type: { type: String, default: null },
+      secure_url: { type: String, default: null },
+    },
     media_type: {
       type: String,
       enum: ['image', 'video'],

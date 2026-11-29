@@ -111,23 +111,44 @@ const Profile = () => {
 
   const handleFollowToggle = async () => {
     if (!currentUserId || !profileUser) return
+    const prevProfile = queryClient.getQueryData(['profile', targetUsername, currentUserId])
+    const wasFollowing = Boolean(profileUser.is_following)
+    const nextFollowing = !wasFollowing
+    const prevCount = profileUser.followers_count || 0
+    const nextCount = nextFollowing ? prevCount + 1 : Math.max(0, prevCount - 1)
+
+    // Optimistic update (0ms feedback)
+    queryClient.setQueryData(['profile', targetUsername, currentUserId], (old) =>
+      old
+        ? {
+            ...old,
+            is_following: nextFollowing,
+            followers_count: nextCount,
+          }
+        : old
+    )
+
     try {
       const res = await followsService.toggleFollow(currentUserId, profileUser.id)
-      queryClient.setQueryData(['profile', targetUsername, currentUserId], (old) => {
-        if (!old) return old
-        const isNowFollowing = res?.is_following ?? !old.is_following
-        return {
-          ...old,
-          is_following: isNowFollowing,
-          followers_count: isNowFollowing 
-            ? (old.followers_count || 0) + 1 
-            : Math.max(0, (old.followers_count || 1) - 1),
-        }
-      })
-      queryClient.invalidateQueries({ queryKey: ['profile', targetUsername, currentUserId] })
-      cacheHelpers.invalidateFeed(currentUserId)
+      const serverFollowing = res?.is_following ?? nextFollowing
+      queryClient.setQueryData(['profile', targetUsername, currentUserId], (old) =>
+        old
+          ? {
+              ...old,
+              is_following: serverFollowing,
+              followers_count: serverFollowing
+                ? (wasFollowing ? prevCount : prevCount + 1)
+                : (wasFollowing ? Math.max(0, prevCount - 1) : prevCount),
+            }
+          : old
+      )
+      queryClient.invalidateQueries({ queryKey: ['suggestions', currentUserId] })
     } catch (error) {
       console.error('Error toggling follow:', error)
+      // Rollback on failure
+      if (prevProfile) {
+        queryClient.setQueryData(['profile', targetUsername, currentUserId], prevProfile)
+      }
     }
   }
 

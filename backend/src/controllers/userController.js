@@ -3,7 +3,8 @@ import Profile from '../models/Profile.js';
 import Follow from '../models/Follow.js';
 import { populateUserCounts, populateBatchUserCounts, formatUser } from '../utils/formatters.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
-import { uploadMedia, sanitizeMediaUrl } from '../services/storageService.js';
+import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
+import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
 
 export const getCurrentUser = async (req, res, next) => {
   try {
@@ -45,24 +46,36 @@ export const updateCurrentUser = async (req, res, next) => {
 
     let hasUploadedAvatar = false;
     let hasUploadedCover = false;
+    const oldAvatarUrl = profile.profile_picture;
+    const oldAvatarMeta = profile.profile_picture_meta;
+    const oldCoverUrl = profile.cover_picture;
+    const oldCoverMeta = profile.cover_picture_meta;
 
     // Handle files if uploaded via multer (e.g. profile_picture, cover_picture)
     if (req.files) {
       if (req.files.profile_picture && req.files.profile_picture[0]) {
-        profile.profile_picture = await uploadMedia(req.files.profile_picture[0], 'profiles/pictures');
+        const uploaded = await uploadMediaWithMeta(req.files.profile_picture[0], 'profiles/pictures');
+        profile.profile_picture = uploaded.url;
+        profile.profile_picture_meta = uploaded.meta || undefined;
         hasUploadedAvatar = true;
       }
       if (req.files.cover_picture && req.files.cover_picture[0]) {
-        profile.cover_picture = await uploadMedia(req.files.cover_picture[0], 'profiles/covers');
+        const uploaded = await uploadMediaWithMeta(req.files.cover_picture[0], 'profiles/covers');
+        profile.cover_picture = uploaded.url;
+        profile.cover_picture_meta = uploaded.meta || undefined;
         hasUploadedCover = true;
       }
     } else if (req.file) {
       // Single file upload
       if (req.body.type === 'cover' || req.file.fieldname === 'cover_picture') {
-        profile.cover_picture = await uploadMedia(req.file, 'profiles/covers');
+        const uploaded = await uploadMediaWithMeta(req.file, 'profiles/covers');
+        profile.cover_picture = uploaded.url;
+        profile.cover_picture_meta = uploaded.meta || undefined;
         hasUploadedCover = true;
       } else {
-        profile.profile_picture = await uploadMedia(req.file, 'profiles/pictures');
+        const uploaded = await uploadMediaWithMeta(req.file, 'profiles/pictures');
+        profile.profile_picture = uploaded.url;
+        profile.profile_picture_meta = uploaded.meta || undefined;
         hasUploadedAvatar = true;
       }
     }
@@ -78,6 +91,27 @@ export const updateCurrentUser = async (req, res, next) => {
     }
 
     await profile.save();
+
+    // Clean up replaced old profile images asynchronously after successful save
+    if (hasUploadedAvatar && oldAvatarUrl && oldAvatarUrl !== profile.profile_picture) {
+      void enqueueMediaCleanup({
+        mediaUrl: oldAvatarUrl,
+        meta: oldAvatarMeta,
+        sourceType: 'profile_avatar',
+        sourceId: profile._id,
+        ownerId: req.userId,
+      }).catch(() => {});
+    }
+    if (hasUploadedCover && oldCoverUrl && oldCoverUrl !== profile.cover_picture) {
+      void enqueueMediaCleanup({
+        mediaUrl: oldCoverUrl,
+        meta: oldCoverMeta,
+        sourceType: 'profile_cover',
+        sourceId: profile._id,
+        ownerId: req.userId,
+      }).catch(() => {});
+    }
+
     user.profile = profile;
 
     const formattedUser = await populateUserCounts(user, req.userId);
@@ -139,12 +173,12 @@ export const followUser = async (req, res, next) => {
     if (existingFollow) {
       await Follow.deleteOne({ _id: existingFollow._id });
 
-      // Delete corresponding notification
-      await deleteNotification({
+      // Non-blocking notification cleanup
+      void deleteNotification({
         recipient: targetUserId,
         sender: currentUserId,
         type: 'follow',
-      });
+      }).catch(() => {});
 
       return res.json({
         is_following: false,
@@ -152,17 +186,27 @@ export const followUser = async (req, res, next) => {
       });
     }
 
-    await Follow.create({
-      follower: currentUserId,
-      following: targetUserId,
-    });
+    try {
+      await Follow.create({
+        follower: currentUserId,
+        following: targetUserId,
+      });
+    } catch (followErr) {
+      if (followErr?.code === 11000) {
+        return res.json({
+          is_following: true,
+          message: `Followed ${username}`,
+        });
+      }
+      throw followErr;
+    }
 
-    // Trigger notification
-    await createNotification({
+    // Non-blocking notification
+    void createNotification({
       recipient: targetUserId,
       sender: currentUserId,
       type: 'follow',
-    });
+    }).catch(() => {});
 
     return res.json({
       is_following: true,

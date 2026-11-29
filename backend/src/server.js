@@ -1,10 +1,12 @@
 import app from './app.js';
 import config from './config/index.js';
 import { connectDB, disconnectDB } from './config/db.js';
+import { startMediaCleanupWorker, stopMediaCleanupWorker } from './services/mediaCleanupService.js';
 
 const startServer = async () => {
   try {
     await connectDB();
+    startMediaCleanupWorker();
 
     const server = app.listen(config.port, () => {
       console.log(`[VibeHub] Server running on port ${config.port} in ${config.nodeEnv} mode`);
@@ -13,6 +15,7 @@ const startServer = async () => {
 
     const shutdown = async (signal) => {
       console.log(`\n[VibeHub] Received ${signal}. Gracefully shutting down...`);
+      stopMediaCleanupWorker();
       server.close(async () => {
         console.log('[VibeHub] HTTP server closed');
         await disconnectDB();

@@ -112,8 +112,58 @@ export const deleteMediaFile = (mediaUrl) => {
   }
 };
 
-export const uploadMedia = async (file, folder = 'vibehub') => {
-  if (!file) return null;
+/**
+ * Parse a legacy Cloudinary URL to extract public_id and resource_type.
+ * Returns null for external non-Cloudinary URLs or default assets.
+ */
+export const parseCloudinaryUrl = (mediaUrl) => {
+  if (!mediaUrl || typeof mediaUrl !== 'string' || !mediaUrl.includes('res.cloudinary.com')) {
+    return null;
+  }
+  try {
+    const parsed = new URL(mediaUrl);
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const uploadIdx = parts.indexOf('upload');
+    if (uploadIdx === -1 || uploadIdx + 1 >= parts.length) return null;
+
+    const resourceType = parts[uploadIdx - 1] === 'video' ? 'video' : 'image';
+    let afterUpload = parts.slice(uploadIdx + 1);
+
+    // Skip transformation segments (e.g. f_auto,q_auto) and version segment (v123456)
+    while (afterUpload.length > 0 && afterUpload[0].includes(',') && !afterUpload[0].includes('.')) {
+      afterUpload.shift();
+    }
+    if (afterUpload.length > 0 && /^v\d+$/.test(afterUpload[0])) {
+      afterUpload.shift();
+    }
+    if (afterUpload.length === 0) return null;
+
+    const fullPath = afterUpload.join('/');
+    const lastDot = fullPath.lastIndexOf('.');
+    const publicId = lastDot > 0 ? fullPath.slice(0, lastDot) : fullPath;
+    if (!publicId) return null;
+
+    return { public_id: publicId, resource_type: resourceType };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Destroy a Cloudinary asset using its public_id and resource_type with invalidate: true.
+ */
+export const destroyCloudinaryAsset = async (publicId, resourceType = 'image') => {
+  if (!publicId || !config.cloudinary.isConfigured) {
+    return { result: 'skipped' };
+  }
+  return cloudinary.uploader.destroy(publicId, {
+    resource_type: resourceType === 'video' ? 'video' : 'image',
+    invalidate: true,
+  });
+};
+
+export const uploadMediaWithMeta = async (file, folder = 'vibehub') => {
+  if (!file) return { url: null, meta: null };
 
   if (file.path && !validateMagicBytes(file.path, file.mimetype)) {
     try {
@@ -142,7 +192,15 @@ export const uploadMedia = async (file, folder = 'vibehub') => {
         // Ignore cleanup failure
       }
 
-      return result.secure_url;
+      return {
+        url: result.secure_url,
+        meta: {
+          public_id: result.public_id,
+          asset_id: result.asset_id || null,
+          resource_type: result.resource_type || (isVideo ? 'video' : 'image'),
+          secure_url: result.secure_url,
+        },
+      };
     } catch (error) {
       console.warn('[StorageService] Cloudinary upload failed, falling back to local file URL:', error.message);
     }
@@ -150,12 +208,20 @@ export const uploadMedia = async (file, folder = 'vibehub') => {
 
   // Local storage fallback: Return relative URL path served by Express
   const filename = path.basename(file.path);
-  return `/uploads/${filename}`;
+  return { url: `/uploads/${filename}`, meta: null };
+};
+
+export const uploadMedia = async (file, folder = 'vibehub') => {
+  const { url } = await uploadMediaWithMeta(file, folder);
+  return url;
 };
 
 export default {
   uploadMedia,
+  uploadMediaWithMeta,
   validateMagicBytes,
   sanitizeMediaUrl,
   deleteMediaFile,
+  parseCloudinaryUrl,
+  destroyCloudinaryAsset,
 };

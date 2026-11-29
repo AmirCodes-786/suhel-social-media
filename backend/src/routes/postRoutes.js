@@ -13,6 +13,7 @@ import {
   savePost,
   getComments,
   createComment,
+  deleteComment,
 } from '../controllers/postController.js';
 import { authenticate } from '../middleware/auth.js';
 import { upload } from '../middleware/upload.js';
@@ -30,6 +31,7 @@ router
   .route(['/:post_id/comments', '/:post_id/comments/'])
   .get(authenticate, getComments)
   .post(authenticate, createComment);
+router.delete(['/:post_id/comments/:comment_id', '/:post_id/comments/:comment_id/'], authenticate, deleteComment);
 
 // Likes & Saves
 router.post(['/:pk/like', '/:pk/like/'], authenticate, likePost);

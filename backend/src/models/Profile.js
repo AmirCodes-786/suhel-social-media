@@ -18,9 +18,21 @@ const profileSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    profile_picture_meta: {
+      public_id: { type: String, default: null },
+      asset_id: { type: String, default: null },
+      resource_type: { type: String, default: null },
+      secure_url: { type: String, default: null },
+    },
     cover_picture: {
       type: String,
       default: null,
+    },
+    cover_picture_meta: {
+      public_id: { type: String, default: null },
+      asset_id: { type: String, default: null },
+      resource_type: { type: String, default: null },
+      secure_url: { type: String, default: null },
     },
     website: {
       type: String,

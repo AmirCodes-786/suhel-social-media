@@ -6,7 +6,8 @@ import Follow from '../models/Follow.js';
 import User from '../models/User.js';
 import { formatPost, formatComment } from '../utils/formatters.js';
 import { createNotification, deleteNotification } from '../services/notificationService.js';
-import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
+import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
+import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
 
 // Helper to enrich posts with likes_count, comments_count, is_liked, is_saved
 const enrichPosts = async (posts, currentUserId) => {
@@ -91,12 +92,17 @@ export const getPosts = async (req, res, next) => {
 };
 
 export const createPost = async (req, res, next) => {
+  let uploadedUrl = null;
+  let uploadedMeta = null;
   try {
     let { content, media_type, media } = req.body;
     media_type = media_type || 'text';
 
     if (req.file) {
-      media = await uploadMedia(req.file, 'posts/media');
+      const uploaded = await uploadMediaWithMeta(req.file, 'posts/media');
+      uploadedUrl = uploaded.url;
+      uploadedMeta = uploaded.meta;
+      media = uploaded.url;
       if (req.file.mimetype.startsWith('image/')) {
         media_type = 'image';
       } else if (req.file.mimetype.startsWith('video/')) {
@@ -110,6 +116,7 @@ export const createPost = async (req, res, next) => {
       author: req.userId,
       content: content || '',
       media: media || null,
+      media_meta: uploadedMeta || undefined,
       media_type,
     });
 
@@ -123,6 +130,14 @@ export const createPost = async (req, res, next) => {
 
     return res.status(201).json(formatted);
   } catch (error) {
+    if (uploadedUrl) {
+      void enqueueMediaCleanup({
+        mediaUrl: uploadedUrl,
+        meta: uploadedMeta,
+        sourceType: 'orphan',
+        ownerId: req.userId,
+      }).catch(() => {});
+    }
     next(error);
   }
 };
@@ -299,7 +314,15 @@ export const deletePost = async (req, res, next) => {
       SavedPost.deleteMany({ post: post._id }),
     ]);
 
-    deleteMediaFile(post.media);
+    if (post.media) {
+      void enqueueMediaCleanup({
+        mediaUrl: post.media,
+        meta: post.media_meta,
+        sourceType: 'post',
+        sourceId: post._id,
+        ownerId: post.author,
+      }).catch(() => {});
+    }
 
     return res.status(204).send();
   } catch (error) {
@@ -322,12 +345,12 @@ export const likePost = async (req, res, next) => {
 
     if (existingLike) {
       await Like.deleteOne({ _id: existingLike._id });
-      await deleteNotification({
+      void deleteNotification({
         recipient: post.author,
         sender: req.userId,
         type: 'like',
         post: post._id,
-      });
+      }).catch(() => {});
 
       const updatedPost = await Post.findByIdAndUpdate(post._id, { $inc: { likes_count: -1 } }, { new: true });
       return res.json({ is_liked: false, likes_count: Math.max(0, updatedPost.likes_count) });
@@ -348,12 +371,12 @@ export const likePost = async (req, res, next) => {
     const updatedPost = await Post.findByIdAndUpdate(post._id, { $inc: { likes_count: 1 } }, { new: true });
 
     if (post.author.toString() !== req.userId) {
-      await createNotification({
+      void createNotification({
         recipient: post.author,
         sender: req.userId,
         type: 'like',
         post: post._id,
-      });
+      }).catch(() => {});
     }
 
     return res.json({ is_liked: true, likes_count: updatedPost.likes_count });
@@ -380,10 +403,17 @@ export const savePost = async (req, res, next) => {
       return res.json({ is_saved: false });
     }
 
-    await SavedPost.create({
-      user: req.userId,
-      post: post._id,
-    });
+    try {
+      await SavedPost.create({
+        user: req.userId,
+        post: post._id,
+      });
+    } catch (saveErr) {
+      if (saveErr?.code === 11000) {
+        return res.json({ is_saved: true });
+      }
+      throw saveErr;
+    }
 
     return res.json({ is_saved: true });
   } catch (error) {
@@ -454,27 +484,74 @@ export const createComment = async (req, res, next) => {
 
     await comment.populate({ path: 'author', populate: { path: 'profile' } });
 
-    // Trigger notification
+    // Trigger non-blocking notification
     if (parentComment && parentComment.author.toString() !== req.userId) {
-      await createNotification({
+      void createNotification({
         recipient: parentComment.author,
         sender: req.userId,
         type: 'comment',
         post: post._id,
         comment: comment._id,
-      });
+      }).catch(() => {});
     } else if (!parentComment && post.author.toString() !== req.userId) {
-      await createNotification({
+      void createNotification({
         recipient: post.author,
         sender: req.userId,
         type: 'comment',
         post: post._id,
         comment: comment._id,
-      });
+      }).catch(() => {});
     }
 
     const formatted = formatComment(comment, req.userId, []);
     return res.status(201).json(formatted);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteComment = async (req, res, next) => {
+  try {
+    const postId = req.params.post_id || req.params.postId;
+    const commentId = req.params.comment_id || req.params.commentId;
+
+    const comment = await Comment.findOne({ _id: commentId, post: postId });
+    if (!comment) {
+      return res.status(404).json({ detail: 'Comment not found.' });
+    }
+
+    const post = await Post.findById(postId).select('author comments_count');
+    const isCommentAuthor = comment.author.toString() === req.userId;
+    const isPostAuthor = post && post.author.toString() === req.userId;
+
+    if (!isCommentAuthor && !isPostAuthor) {
+      return res.status(403).json({ detail: 'You are not authorized to delete this comment.' });
+    }
+
+    const deleteRes = await Comment.deleteMany({
+      $or: [{ _id: comment._id }, { parent: comment._id }],
+    });
+    const deletedCount = deleteRes.deletedCount || 1;
+
+    let nextCount = 0;
+    if (post) {
+      const updated = await Post.findByIdAndUpdate(
+        post._id,
+        { $inc: { comments_count: -deletedCount } },
+        { new: true }
+      );
+      if (updated && updated.comments_count < 0) {
+        updated.comments_count = 0;
+        await Post.updateOne({ _id: post._id }, { $set: { comments_count: 0 } });
+      }
+      nextCount = Math.max(0, updated?.comments_count ?? 0);
+    }
+
+    return res.json({
+      success: true,
+      deleted_count: deletedCount,
+      comments_count: nextCount,
+    });
   } catch (error) {
     next(error);
   }
@@ -494,4 +571,5 @@ export default {
   savePost,
   getComments,
   createComment,
+  deleteComment,
 };

@@ -16,6 +16,12 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    media_meta: {
+      public_id: { type: String, default: null },
+      asset_id: { type: String, default: null },
+      resource_type: { type: String, default: null },
+      secure_url: { type: String, default: null },
+    },
     media_type: {
       type: String,
       enum: ['image', 'video', 'text'],

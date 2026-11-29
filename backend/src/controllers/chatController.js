@@ -3,7 +3,8 @@ import Message from '../models/Message.js';
 import User from '../models/User.js';
 import { formatConversation, formatMessage } from '../utils/formatters.js';
 import { createNotification } from '../services/notificationService.js';
-import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
+import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
+import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
 import { emitToUsers } from '../services/realtimeBus.js';
 
 export const getConversations = async (req, res, next) => {
@@ -221,10 +222,27 @@ export const deleteConversation = async (req, res, next) => {
       return res.status(404).json({ detail: 'Not found.' });
     }
 
+    const messagesWithMedia = await Message.find({
+      conversation: conversation._id,
+      media: { $ne: null },
+    }).select('media media_meta sender');
+
     await Promise.all([
       Conversation.deleteOne({ _id: conversation._id }),
       Message.deleteMany({ conversation: conversation._id }),
     ]);
+
+    for (const msg of messagesWithMedia) {
+      if (msg.media) {
+        void enqueueMediaCleanup({
+          mediaUrl: msg.media,
+          meta: msg.media_meta,
+          sourceType: 'message',
+          sourceId: msg._id,
+          ownerId: msg.sender,
+        }).catch(() => {});
+      }
+    }
 
     return res.status(204).send();
   } catch (error) {
@@ -270,11 +288,16 @@ export const sendMessage = async (req, res, next) => {
       return res.status(404).json({ detail: 'Conversation not found.' });
     }
 
+    let uploadedUrl = null;
+    let uploadedMeta = null;
     let { content, media_type, media } = req.body;
     media_type = media_type || 'text';
 
     if (req.file) {
-      media = await uploadMedia(req.file, 'chat/media');
+      const uploaded = await uploadMediaWithMeta(req.file, 'chat/media');
+      uploadedUrl = uploaded.url;
+      uploadedMeta = uploaded.meta;
+      media = uploaded.url;
       if (req.file.mimetype.startsWith('image/')) {
         media_type = 'image';
       }
@@ -282,13 +305,27 @@ export const sendMessage = async (req, res, next) => {
       media = sanitizeMediaUrl(media);
     }
 
-    const message = await Message.create({
-      conversation: conversation._id,
-      sender: currentUserId,
-      content: content || '',
-      media: media || null,
-      media_type,
-    });
+    let message;
+    try {
+      message = await Message.create({
+        conversation: conversation._id,
+        sender: currentUserId,
+        content: content || '',
+        media: media || null,
+        media_meta: uploadedMeta || undefined,
+        media_type,
+      });
+    } catch (msgErr) {
+      if (uploadedUrl) {
+        void enqueueMediaCleanup({
+          mediaUrl: uploadedUrl,
+          meta: uploadedMeta,
+          sourceType: 'orphan',
+          ownerId: currentUserId,
+        }).catch(() => {});
+      }
+      throw msgErr;
+    }
 
     // Update conversation's updatedAt
     conversation.updatedAt = new Date();
@@ -369,7 +406,15 @@ export const deleteMessage = async (req, res, next) => {
 
     const conversation = await Conversation.findById(message.conversation).select('participants');
     await Message.deleteOne({ _id: message._id });
-    deleteMediaFile(message.media);
+    if (message.media) {
+      void enqueueMediaCleanup({
+        mediaUrl: message.media,
+        meta: message.media_meta,
+        sourceType: 'message',
+        sourceId: message._id,
+        ownerId: message.sender,
+      }).catch(() => {});
+    }
 
     if (conversation?.participants) {
       emitToUsers(conversation.participants, 'message:deleted', {
@@ -398,7 +443,29 @@ export const clearChat = async (req, res, next) => {
       return res.status(404).json({ detail: 'Conversation not found.' });
     }
 
+    const messagesWithMedia = await Message.find({
+      conversation: conversation._id,
+      media: { $ne: null },
+    }).select('media media_meta sender');
+
     await Message.deleteMany({ conversation: conversation._id });
+
+    for (const msg of messagesWithMedia) {
+      if (msg.media) {
+        void enqueueMediaCleanup({
+          mediaUrl: msg.media,
+          meta: msg.media_meta,
+          sourceType: 'message',
+          sourceId: msg._id,
+          ownerId: msg.sender,
+        }).catch(() => {});
+      }
+    }
+
+    emitToUsers(conversation.participants, 'conversation:cleared', {
+      conversationId: conversation._id.toString(),
+    });
+
     return res.json({ success: true, message: 'Chat cleared.' });
   } catch (error) {
     next(error);

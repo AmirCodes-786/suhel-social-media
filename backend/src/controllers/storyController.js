@@ -3,7 +3,8 @@ import StoryViewer from '../models/StoryViewer.js';
 import Follow from '../models/Follow.js';
 import User from '../models/User.js';
 import { formatStory, formatUser, populateUserCounts } from '../utils/formatters.js';
-import { uploadMedia, sanitizeMediaUrl, deleteMediaFile } from '../services/storageService.js';
+import { uploadMediaWithMeta, sanitizeMediaUrl } from '../services/storageService.js';
+import { enqueueMediaCleanup } from '../services/mediaCleanupService.js';
 
 export const getStories = async (req, res, next) => {
   try {
@@ -80,13 +81,18 @@ export const getStories = async (req, res, next) => {
 };
 
 export const createStory = async (req, res, next) => {
+  let uploadedUrl = null;
+  let uploadedMeta = null;
   try {
     const currentUserId = req.userId;
     let { media, media_type } = req.body;
     media_type = media_type || 'image';
 
     if (req.file) {
-      media = await uploadMedia(req.file, 'stories/media');
+      const uploaded = await uploadMediaWithMeta(req.file, 'stories/media');
+      uploadedUrl = uploaded.url;
+      uploadedMeta = uploaded.meta;
+      media = uploaded.url;
       if (req.file.mimetype.startsWith('video/')) {
         media_type = 'video';
       } else {
@@ -103,6 +109,7 @@ export const createStory = async (req, res, next) => {
     const story = await Story.create({
       author: currentUserId,
       media,
+      media_meta: uploadedMeta || undefined,
       media_type,
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
@@ -116,6 +123,14 @@ export const createStory = async (req, res, next) => {
       })
     );
   } catch (error) {
+    if (uploadedUrl) {
+      void enqueueMediaCleanup({
+        mediaUrl: uploadedUrl,
+        meta: uploadedMeta,
+        sourceType: 'orphan',
+        ownerId: req.userId,
+      }).catch(() => {});
+    }
     next(error);
   }
 };
@@ -199,7 +214,15 @@ export const deleteStory = async (req, res, next) => {
 
     await StoryViewer.deleteMany({ story: story._id });
     await Story.findByIdAndDelete(story._id);
-    deleteMediaFile(story.media);
+    if (story.media) {
+      void enqueueMediaCleanup({
+        mediaUrl: story.media,
+        meta: story.media_meta,
+        sourceType: 'story',
+        sourceId: story._id,
+        ownerId: story.author,
+      }).catch(() => {});
+    }
 
     return res.status(200).json({ success: true, message: 'Story deleted successfully.' });
   } catch (error) {

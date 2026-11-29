@@ -107,6 +107,51 @@ export const cacheHelpers = {
     })
   },
 
+  // Synchronize a post update across Feed, Explore, Profile, Saved, and PostDetail caches
+  syncPostAcrossCaches: (userId, postId, updater) => {
+    if (!userId || !postId) return
+    cacheHelpers.updateFeedPost(userId, postId, updater)
+
+    queryClient.setQueryData(['trending', userId], (oldData) => {
+      if (!Array.isArray(oldData)) return oldData
+      return oldData.map((p) => (p.id === postId ? updater(p) : p))
+    })
+
+    queryClient.setQueryData(['post', postId, userId], (oldPost) => {
+      if (!oldPost) return oldPost
+      return updater(oldPost)
+    })
+
+    queryClient.setQueryData(['saved-posts', userId], (oldData) => {
+      if (!Array.isArray(oldData)) return oldData
+      return oldData.map((p) => (p.id === postId ? updater(p) : p))
+    })
+
+    queryClient.setQueriesData({ queryKey: ['profile-posts'] }, (oldData) => {
+      if (!Array.isArray(oldData)) return oldData
+      return oldData.map((p) => (p.id === postId ? updater(p) : p))
+    })
+  },
+
+  removePostAcrossCaches: (userId, postId) => {
+    if (!userId || !postId) return
+    cacheHelpers.removeFeedPost(userId, postId)
+
+    queryClient.setQueryData(['trending', userId], (oldData) =>
+      Array.isArray(oldData) ? oldData.filter((p) => p.id !== postId) : oldData
+    )
+
+    queryClient.setQueryData(['saved-posts', userId], (oldData) =>
+      Array.isArray(oldData) ? oldData.filter((p) => p.id !== postId) : oldData
+    )
+
+    queryClient.setQueriesData({ queryKey: ['profile-posts'] }, (oldData) =>
+      Array.isArray(oldData) ? oldData.filter((p) => p.id !== postId) : oldData
+    )
+
+    queryClient.removeQueries({ queryKey: ['post', postId, userId] })
+  },
+
   // Stories operations
   invalidateStories: (userId) => {
     if (userId) {

@@ -8,7 +8,7 @@ import PageTransition from '../components/PageTransition'
 import { Activity, Plus, Search, Users, Settings as SettingsIcon, AlertCircle, RefreshCw, WifiOff } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { cacheHelpers } from '../context/QueryProvider'
 import { getOptimizedProfilePic } from '../utils/cloudinary'
 import {
@@ -22,6 +22,7 @@ const Feed = () => {
   const { user, backendStatus } = useAuth()
   const userId = user?.id || user?._id
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createDefaultType, setCreateDefaultType] = useState('post')
@@ -181,13 +182,37 @@ const Feed = () => {
   }
 
   const handleFollowToggle = async (targetUser) => {
-    if (!userId) return
+    if (!userId || !targetUser?.id) return
+    const prevSuggestions = queryClient.getQueryData(['suggestions', userId])
+    // Optimistically remove followed user from suggestions
+    queryClient.setQueryData(['suggestions', userId], (old) =>
+      Array.isArray(old) ? old.filter((u) => u.id !== targetUser.id) : old
+    )
+    // Optimistically update cached profile if present
+    if (targetUser.username) {
+      queryClient.setQueryData(['profile', targetUser.username, userId], (old) =>
+        old
+          ? {
+              ...old,
+              is_following: true,
+              followers_count: (old.followers_count || 0) + 1,
+            }
+          : old
+      )
+    }
+
     try {
       await followsService.toggleFollow(userId, targetUser.id)
-      refetchSuggestions()
-      refetchFeed()
+      queryClient.invalidateQueries({ queryKey: ['suggestions', userId] })
     } catch (error) {
       console.error('Error toggling follow:', error)
+      // Rollback on failure
+      if (prevSuggestions) {
+        queryClient.setQueryData(['suggestions', userId], prevSuggestions)
+      }
+      if (targetUser.username) {
+        queryClient.invalidateQueries({ queryKey: ['profile', targetUser.username, userId] })
+      }
     }
   }
 

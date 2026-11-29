@@ -158,6 +158,17 @@ export const commentsService = {
     }
   },
 
+  // Delete a comment or reply
+  deleteComment: async (postId, commentId) => {
+    try {
+      const { data } = await api.delete(`/api/posts/${postId}/comments/${commentId}/`);
+      return data;
+    } catch (err) {
+      console.error('Error deleting comment:', err);
+      throw err;
+    }
+  },
+
   formatComment: (comment) => comment,
 };
 

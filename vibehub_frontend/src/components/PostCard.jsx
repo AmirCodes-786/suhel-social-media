@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Heart, MessageCircle, Bookmark, Share2, CornerDownRight, Send, Trash2, MoreHorizontal, Copy, Check, X, Link2, Maximize2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
@@ -12,9 +13,11 @@ import { prefetchRoute } from '../utils/routeLoader'
 
 const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const currentUserId = user?.id || user?._id
+
   const [isMediaViewerOpen, setIsMediaViewerOpen] = useState(false)
   const [showComments, setShowComments] = useState(false)
-  const [comments, setComments] = useState([])
   const [newComment, setNewComment] = useState('')
   const [replyingTo, setReplyingTo] = useState(null)
   const [doubleTapHeart, setDoubleTapHeart] = useState(false)
@@ -23,6 +26,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
   const [linkCopied, setLinkCopied] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
   const [isLiking, setIsLiking] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const [isCommenting, setIsCommenting] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -32,8 +36,15 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
     setCommentsCount(post.comments_count || 0)
   }, [post.comments_count])
 
-  const currentUserId = user?.id || user?._id
   const isOwnPost = currentUserId === post.author || currentUserId === post.author_detail?.id
+
+  // Cached comments via TanStack Query
+  const { data: comments = [] } = useQuery({
+    queryKey: ['comments', post.id, currentUserId],
+    queryFn: () => commentsService.getComments(post.id),
+    enabled: Boolean(showComments && currentUserId && post.id),
+    staleTime: 30 * 1000,
+  })
 
   // Handle double-tap to like (Instagram style)
   const handleDoubleTap = () => {
@@ -51,17 +62,16 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
   }
 
   const handleLike = async () => {
-    if (isLiking || !user) return
+    if (isLiking || !currentUserId) return
     setIsLiking(true)
 
-    // Optimistic update
-    const wasLiked = post.is_liked
+    const wasLiked = Boolean(post.is_liked)
     const oldCount = post.likes_count || 0
     const newLiked = !wasLiked
-    const newCount = newLiked ? oldCount + 1 : oldCount - 1
-    const userId = user.id || user._id
+    const newCount = Math.max(0, newLiked ? oldCount + 1 : oldCount - 1)
 
-    cacheHelpers.updateFeedPost(userId, post.id, (p) => ({
+    // Optimistic update across Feed, Explore, Profile, Saved, PostDetail
+    cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
       ...p,
       is_liked: newLiked,
       likes_count: newCount,
@@ -72,8 +82,8 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
     }
 
     try {
-      const result = await postsService.toggleLike(post.id, user.id)
-      cacheHelpers.updateFeedPost(userId, post.id, (p) => ({
+      const result = await postsService.toggleLike(post.id, currentUserId)
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
         ...p,
         is_liked: result.is_liked,
         likes_count: result.likes_count,
@@ -83,7 +93,7 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
       }
     } catch (error) {
       console.error('Error liking post:', error)
-      cacheHelpers.updateFeedPost(userId, post.id, (p) => ({
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
         ...p,
         is_liked: wasLiked,
         likes_count: oldCount,
@@ -97,69 +107,176 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
   }
 
   const handleSave = async () => {
-    if (!user) return
-    const userId = user.id || user._id
+    if (isSaving || !currentUserId) return
+    setIsSaving(true)
+
+    const wasSaved = Boolean(post.is_saved)
+    const newSaved = !wasSaved
+
+    // Optimistic update across all caches
+    cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+      ...p,
+      is_saved: newSaved,
+    }))
+    if (onSaveUpdate) {
+      onSaveUpdate(post.id, newSaved)
+    }
+
     try {
-      const result = await postsService.toggleSave(post.id, user.id)
-      cacheHelpers.updateFeedPost(userId, post.id, (p) => ({
+      const result = await postsService.toggleSave(post.id, currentUserId)
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
         ...p,
         is_saved: result.is_saved,
       }))
       if (onSaveUpdate) {
         onSaveUpdate(post.id, result.is_saved)
       }
+      queryClient.invalidateQueries({ queryKey: ['saved-posts', currentUserId] })
     } catch (error) {
       console.error('Error saving post:', error)
-    }
-  }
-
-  const fetchComments = async () => {
-    try {
-      const data = await commentsService.getComments(post.id)
-      setComments(data)
-    } catch (error) {
-      console.error('Error fetching comments:', error)
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+        ...p,
+        is_saved: wasSaved,
+      }))
+      if (onSaveUpdate) {
+        onSaveUpdate(post.id, wasSaved)
+      }
+    } finally {
+      setIsSaving(false)
     }
   }
 
   const toggleComments = () => {
-    const nextState = !showComments
-    setShowComments(nextState)
-    if (nextState) {
-      fetchComments()
-    }
+    setShowComments((prev) => !prev)
   }
 
   const handleCommentSubmit = async (e) => {
     e.preventDefault()
-    if (!newComment.trim() || isCommenting || !user) return
+    const trimmed = newComment.trim()
+    if (!trimmed || isCommenting || !currentUserId) return
 
     setIsCommenting(true)
+    const parentId = replyingTo?.id || null
+    const tempId = `temp-${Date.now()}`
+    const optimisticComment = {
+      id: tempId,
+      post: post.id,
+      author: currentUserId,
+      author_detail: user,
+      content: trimmed,
+      parent: parentId,
+      replies: [],
+      created_at: new Date().toISOString(),
+      isOptimistic: true,
+    }
+
+    const prevComments = queryClient.getQueryData(['comments', post.id, currentUserId])
+    const prevCount = commentsCount
+
+    // Optimistically insert comment/reply & increment counter
+    queryClient.setQueryData(['comments', post.id, currentUserId], (old) => {
+      const list = Array.isArray(old) ? old : []
+      if (parentId) {
+        return list.map((c) =>
+          c.id === parentId
+            ? { ...c, replies: [...(c.replies || []), optimisticComment] }
+            : c
+        )
+      }
+      return [...list, optimisticComment]
+    })
+
+    setCommentsCount((prev) => prev + 1)
+    cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+      ...p,
+      comments_count: (p.comments_count || 0) + 1,
+    }))
+    setNewComment('')
+    setReplyingTo(null)
+
     try {
-      await commentsService.addComment(post.id, user.id, newComment, replyingTo?.id)
-      setCommentsCount((prev) => prev + 1)
-      const userId = user.id || user._id
-      cacheHelpers.updateFeedPost(userId, post.id, (p) => ({
-        ...p,
-        comments_count: (p.comments_count || 0) + 1,
-      }))
-      fetchComments()
-      setNewComment('')
-      setReplyingTo(null)
+      const created = await commentsService.addComment(post.id, currentUserId, trimmed, parentId)
+      queryClient.setQueryData(['comments', post.id, currentUserId], (old) => {
+        if (!Array.isArray(old)) return [created]
+        if (parentId) {
+          return old.map((c) =>
+            c.id === parentId
+              ? {
+                  ...c,
+                  replies: (c.replies || []).map((r) => (r.id === tempId ? created : r)),
+                }
+              : c
+          )
+        }
+        return old.map((c) => (c.id === tempId ? created : c))
+      })
     } catch (error) {
       console.error('Error creating comment:', error)
+      // Rollback on failure
+      queryClient.setQueryData(['comments', post.id, currentUserId], prevComments || [])
+      setCommentsCount(prevCount)
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+        ...p,
+        comments_count: prevCount,
+      }))
     } finally {
       setIsCommenting(false)
+    }
+  }
+
+  const handleDeleteComment = async (commentId, parentId = null) => {
+    if (!currentUserId || !commentId || commentId.startsWith('temp-')) return
+    const prevComments = queryClient.getQueryData(['comments', post.id, currentUserId])
+    const prevCount = commentsCount
+
+    let removedCount = 1
+    queryClient.setQueryData(['comments', post.id, currentUserId], (old) => {
+      if (!Array.isArray(old)) return old
+      if (parentId) {
+        return old.map((c) =>
+          c.id === parentId
+            ? { ...c, replies: (c.replies || []).filter((r) => r.id !== commentId) }
+            : c
+        )
+      }
+      const target = old.find((c) => c.id === commentId)
+      removedCount = 1 + (target?.replies?.length || 0)
+      return old.filter((c) => c.id !== commentId)
+    })
+
+    const nextCount = Math.max(0, prevCount - removedCount)
+    setCommentsCount(nextCount)
+    cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+      ...p,
+      comments_count: Math.max(0, (p.comments_count || 0) - removedCount),
+    }))
+
+    try {
+      const res = await commentsService.deleteComment(post.id, commentId)
+      if (typeof res?.comments_count === 'number') {
+        setCommentsCount(res.comments_count)
+        cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+          ...p,
+          comments_count: res.comments_count,
+        }))
+      }
+    } catch (error) {
+      console.error('Error deleting comment:', error)
+      queryClient.setQueryData(['comments', post.id, currentUserId], prevComments || [])
+      setCommentsCount(prevCount)
+      cacheHelpers.syncPostAcrossCaches(currentUserId, post.id, (p) => ({
+        ...p,
+        comments_count: prevCount,
+      }))
     }
   }
 
   const handleDeletePost = async () => {
     if (isDeleting) return
     setIsDeleting(true)
-    const userId = user?.id || user?._id
     try {
       await postsService.deletePost(post.id)
-      cacheHelpers.removeFeedPost(userId, post.id)
+      cacheHelpers.removePostAcrossCaches(currentUserId, post.id)
       if (onDeletePost) {
         onDeletePost(post.id)
       }
@@ -501,12 +618,22 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
                           <span className="text-[9px] text-slate-400 dark:text-slate-500 font-light">{formatTime(comment.created_at)}</span>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-300">{comment.content}</p>
-                        <button 
-                          onClick={() => setReplyingTo(comment)}
-                          className="mt-1.5 text-[9px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          Reply
-                        </button>
+                        <div className="flex items-center gap-3 mt-1.5">
+                          <button 
+                            onClick={() => setReplyingTo(comment)}
+                            className="text-[9px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                          >
+                            Reply
+                          </button>
+                          {(isOwnPost || currentUserId === comment.author || currentUserId === comment.author_detail?.id) && !comment.isOptimistic && (
+                            <button
+                              onClick={() => handleDeleteComment(comment.id)}
+                              className="text-[9px] font-bold text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -527,6 +654,14 @@ const PostCard = ({ post, onLikeUpdate, onSaveUpdate, onDeletePost }) => {
                             <span className="text-[8px] text-slate-400 dark:text-slate-500 font-light">{formatTime(reply.created_at)}</span>
                           </div>
                           <p className="text-[11px] text-slate-600 dark:text-slate-300">{reply.content}</p>
+                          {(isOwnPost || currentUserId === reply.author || currentUserId === reply.author_detail?.id) && !reply.isOptimistic && (
+                            <button
+                              onClick={() => handleDeleteComment(reply.id, comment.id)}
+                              className="mt-1 text-[9px] font-bold text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}

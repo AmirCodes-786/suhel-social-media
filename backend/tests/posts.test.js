@@ -136,5 +136,14 @@ describe('Posts Endpoints', () => {
     expect(listRes.body.length).toBe(1); // 1 root comment
     expect(listRes.body[0].replies.length).toBe(1); // 1 nested reply
     expect(listRes.body[0].replies[0].content).toBe('Thanks Bob!');
+
+    // Bob deletes his root comment (cascades reply and updates comments_count)
+    const delRes = await request(app)
+      .delete(`/api/posts/${postId}/comments/${rootCommentId}/`)
+      .set('Authorization', `Bearer ${tokenBob}`);
+
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.deleted_count).toBe(2);
+    expect(delRes.body.comments_count).toBe(0);
   });
 });
